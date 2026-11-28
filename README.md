@@ -211,13 +211,6 @@ The app is built for learning and practice. You are responsible for following th
 
 Released under the Apache License 2.0. See [LICENSE](LICENSE) for details.
 
-## Acknowledgments
-
-- Based on [OpenCluely by TechyCSR](https://github.com/TechyCSR/OpenCluely)
-- Google Gemini for the AI reasoning
-- Azure Speech and OpenAI Whisper for optional voice input
-- Electron for the cross platform desktop runtime
-- [Vysper by varun-singhh](https://github.com/varun-singhh/Vysper) for UI and structure inspiration
 
 <div align="center">
 
