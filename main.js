@@ -93,6 +93,7 @@ app.commandLine.appendSwitch("no-pings");
 
 const logger = require("./src/core/logger").createServiceLogger("MAIN");
 const config = require("./src/core/config");
+const runtimeSecrets = require("./src/core/runtime-secrets");
 const FirstRunManager = require("./src/core/first-run");
 
 // ── Global crash guard ──
@@ -1778,10 +1779,14 @@ class ApplicationController {
   }
 
   getSettings() {
-    // Surface every value the settings UI can edit, reading the live source
-    // of truth (process.env) so the UI shows exactly what the running app is
-    // using. Empty strings are returned rather than skipped so the UI can
-    // distinguish "unset" from "stale value from a previous load".
+    const managed = runtimeSecrets.hasManagedLlmKey();
+    const rawOpenRouterEnv = String(process.env.OPENROUTER_API_KEY || "").trim();
+    const rawGeminiEnv = String(process.env.GEMINI_API_KEY || "").trim();
+    const hasCustomOpenRouter = !runtimeSecrets.isPlaceholder(rawOpenRouterEnv) && !runtimeSecrets.isGeminiFormatKey(rawOpenRouterEnv);
+    const hasCustomGemini = !runtimeSecrets.isPlaceholder(rawGeminiEnv) || runtimeSecrets.isGeminiFormatKey(rawOpenRouterEnv);
+
+    // Never leak managed backend credentials to renderer windows over IPC;
+    // only populate raw key inputs if the user saved an explicit local override.
     return {
       codingLanguage: this.codingLanguage || "cpp",
       activeSkill: this.activeSkill || "dsa",
@@ -1789,10 +1794,12 @@ class ApplicationController {
       selectedIcon: this.appIcon || "medha",
       windowGap: windowManager.windowGap,
 
-      llmProvider: llmService.getActiveProvider ? llmService.getActiveProvider() : (process.env.LLM_PROVIDER || "openrouter"),
-      openrouterKey: process.env.OPENROUTER_API_KEY || "",
+      llmProvider: llmService.getActiveProvider ? llmService.getActiveProvider() : (process.env.LLM_PROVIDER || managed.provider || "openrouter"),
+      managedAiReady: managed.configured,
+      managedProvider: managed.provider,
+      openrouterKey: "",
       openrouterModel: process.env.OPENROUTER_MODEL || "auto",
-      geminiKey: process.env.GEMINI_API_KEY || "",
+      geminiKey: "",
 
       speechProvider: speechService.provider || "whisper",
       azureKey: process.env.AZURE_SPEECH_KEY || "",
@@ -1807,8 +1814,13 @@ class ApplicationController {
       whisperResponseTarget: process.env.WHISPER_RESPONSE_TARGET || "both",
       whisperSegmentMs: process.env.WHISPER_SEGMENT_MS || "4000",
 
-      openrouterConfigured: !!(process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY !== "your_openrouter_api_key_here"),
-      azureConfigured: !!process.env.AZURE_SPEECH_KEY && !!process.env.AZURE_SPEECH_REGION,
+      openrouterConfigured: hasCustomOpenRouter || (managed.configured && managed.provider === "openrouter"),
+      geminiConfigured: hasCustomGemini || (managed.configured && managed.provider === "gemini"),
+      llmConfigured: managed.configured || hasCustomOpenRouter || hasCustomGemini,
+      azureConfigured: !!process.env.AZURE_SPEECH_KEY &&
+        !runtimeSecrets.isPlaceholder(process.env.AZURE_SPEECH_KEY) &&
+        !!process.env.AZURE_SPEECH_REGION &&
+        !runtimeSecrets.isPlaceholder(process.env.AZURE_SPEECH_REGION),
       speechAvailable: this.speechAvailable
     };
   }
@@ -1840,19 +1852,19 @@ class ApplicationController {
         if (Number.isFinite(gap)) windowManager.setWindowGap(gap);
       }
 
-      // ── Persist provider / API-key fields back to .env ──
+      // ── Persist provider / optional custom API-key overrides back to .env ──
       const envUpdates = {};
       if (settings.llmProvider === "openrouter" || settings.llmProvider === "gemini") {
         envUpdates.LLM_PROVIDER = settings.llmProvider;
       }
-      if (settings.openrouterKey !== undefined) {
-        envUpdates.OPENROUTER_API_KEY = settings.openrouterKey;
+      if (settings.openrouterKey && String(settings.openrouterKey).trim()) {
+        envUpdates.OPENROUTER_API_KEY = String(settings.openrouterKey).trim();
       }
       if (settings.openrouterModel !== undefined) {
         envUpdates.OPENROUTER_MODEL = String(settings.openrouterModel).trim() || "auto";
       }
-      if (settings.geminiKey !== undefined) {
-        envUpdates.GEMINI_API_KEY = settings.geminiKey;
+      if (settings.geminiKey && String(settings.geminiKey).trim()) {
+        envUpdates.GEMINI_API_KEY = String(settings.geminiKey).trim();
       }
 
       if (settings.speechProvider === "azure" || settings.speechProvider === "whisper") {

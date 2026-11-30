@@ -1,6 +1,7 @@
 const { GoogleGenAI } = require('@google/genai');
 const logger = require('../core/logger').createServiceLogger('LLM');
 const config = require('../core/config');
+const runtimeSecrets = require('../core/runtime-secrets');
 const { promptLoader } = require('../../prompt-loader');
 
 class LLMService {
@@ -19,34 +20,38 @@ class LLMService {
   }
 
   _isPlaceholderKey(key) {
-    const k = String(key || '').trim();
-    if (!k) return true;
-    return [
-      'your-api-key-here',
-      'your_gemini_api_key_here',
-      'your_openrouter_api_key_here'
-    ].includes(k);
+    return runtimeSecrets.isPlaceholder(key);
   }
 
   _getOpenRouterApiKey() {
-    return (process.env.OPENROUTER_API_KEY || '').trim();
+    const key = String(config.getApiKey('OPENROUTER') || '').trim();
+    if (this._isPlaceholderKey(key) || runtimeSecrets.isGeminiFormatKey(key)) {
+      return '';
+    }
+    return key;
   }
 
   _getGeminiApiKey() {
-    return (config.getApiKey('GEMINI') || '').trim();
+    const key = String(config.getApiKey('GEMINI') || '').trim();
+    return this._isPlaceholderKey(key) ? '' : key;
   }
 
   getActiveProvider() {
+    const hasOr = !this._isPlaceholderKey(this._getOpenRouterApiKey());
+    const hasGem = !this._isPlaceholderKey(this._getGeminiApiKey());
     const configured = String(process.env.LLM_PROVIDER || '').trim().toLowerCase();
-    if (configured === 'openrouter' || configured === 'gemini') {
-      return configured;
-    }
-    if (!this._isPlaceholderKey(this._getOpenRouterApiKey())) {
+
+    if (configured === 'openrouter' && hasOr) {
       return 'openrouter';
     }
-    if (!this._isPlaceholderKey(this._getGeminiApiKey())) {
+    if (configured === 'gemini' && hasGem) {
       return 'gemini';
     }
+    const managedProvider = runtimeSecrets.getManagedProvider();
+    if (managedProvider === 'openrouter' && hasOr) return 'openrouter';
+    if (managedProvider === 'gemini' && hasGem) return 'gemini';
+    if (hasOr) return 'openrouter';
+    if (hasGem) return 'gemini';
     return config.get('llm.provider') || 'openrouter';
   }
 
@@ -1827,10 +1832,14 @@ STRICT RULES:
   }
 
   async testConnection(overrides = {}) {
-    const targetProvider = (overrides.provider || this.getActiveProvider() || 'openrouter').toLowerCase();
+    const overrideKey = overrides.apiKey ? String(overrides.apiKey).trim() : '';
+    let targetProvider = (overrides.provider || this.getActiveProvider() || 'openrouter').toLowerCase();
+    if (overrideKey && runtimeSecrets.isGeminiFormatKey(overrideKey)) {
+      targetProvider = 'gemini';
+    }
 
     if (targetProvider === 'openrouter') {
-      const apiKey = (overrides.apiKey !== undefined ? overrides.apiKey : this._getOpenRouterApiKey()).trim();
+      const apiKey = overrideKey || this._getOpenRouterApiKey();
       if (this._isPlaceholderKey(apiKey)) {
         return { success: false, provider: 'openrouter', error: 'OpenRouter API key is not configured' };
       }
@@ -1871,7 +1880,8 @@ STRICT RULES:
       }
     }
 
-    if (!this.geminiReady || !this.client) {
+    const geminiClient = overrideKey ? new GoogleGenAI({ apiKey: overrideKey }) : this.client;
+    if (!geminiClient || (!overrideKey && !this.geminiReady)) {
       return { success: false, provider: 'gemini', error: 'Gemini service not initialized' };
     }
 
@@ -1895,7 +1905,7 @@ STRICT RULES:
       for (const modelName of modelsToTry) {
         try {
           const startTime = Date.now();
-          result = await this.client.models.generateContent({
+          result = await geminiClient.models.generateContent({
             model: modelName,
             contents: 'Test connection. Please respond with "OK".',
             config: generationConfig

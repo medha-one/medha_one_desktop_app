@@ -1,9 +1,11 @@
 node_modules/
 .env
+src/core/.runtime-secrets.enc
 .venv-whisper/
 .whisper-models/
 eng.traineddata
 dist/
+build/
 bin/
 .DS_Store
 *.log

@@ -1,5 +1,6 @@
 const path = require('path');
 const os = require('os');
+const runtimeSecrets = require('./runtime-secrets');
 
 class ConfigManager {
   constructor() {
@@ -74,8 +75,8 @@ class ConfigManager {
           }
         },
         gemini: {
-          model: 'gemini-3.1-flash-lite',
-          fallbackModels: ['gemini-2.5-flash-lite', 'gemini-3.5-flash'],
+          model: 'gemini-2.5-flash',
+          fallbackModels: ['gemini-3.1-flash-lite'],
           maxRetries: 3,
           timeout: 30000,
           fallbackEnabled: true,
@@ -152,8 +153,22 @@ class ConfigManager {
   }
 
   getApiKey(service) {
-    const envKey = `${service.toUpperCase()}_API_KEY`;
-    return process.env[envKey];
+    const upper = String(service || '').toUpperCase();
+    const envKey = `${upper}_API_KEY`;
+    const envVal = String(process.env[envKey] || '').trim();
+    if (envVal && !runtimeSecrets.isPlaceholder(envVal)) {
+      if (upper === 'OPENROUTER' && runtimeSecrets.isGeminiFormatKey(envVal)) {
+        return '';
+      }
+      return envVal;
+    }
+    if (upper === 'GEMINI') {
+      const orEnv = String(process.env.OPENROUTER_API_KEY || '').trim();
+      if (runtimeSecrets.isGeminiFormatKey(orEnv)) {
+        return orEnv;
+      }
+    }
+    return runtimeSecrets.getManagedKey(upper);
   }
 
   isFeatureEnabled(feature) {

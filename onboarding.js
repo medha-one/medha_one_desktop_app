@@ -67,6 +67,8 @@
     openrouterConfigured: false,
     geminiKey: '',
     geminiConfigured: false, // a key already exists in .env from a prior run
+    managedAiReady: false,
+    llmConfigured: false,
     speechProvider: null, // 'whisper' | 'azure' | 'skip'
     azureKey: '',
     azureRegion: '',
@@ -135,9 +137,13 @@
     return active ? active.dataset.screen : 'welcome';
   }
 
-  // Order depends on choices — e.g. whisper path inserts the install screen.
+  // Order depends on choices — omit 'apikey' whenever backend AI is pre-configured
   function computeScreenOrder() {
-    const out = ['welcome', 'apikey', 'speech'];
+    const out = ['welcome'];
+    if (!state.managedAiReady && !state.llmConfigured && !state.openrouterConfigured && !state.geminiConfigured) {
+      out.push('apikey');
+    }
+    out.push('speech');
     if (state.speechProvider === 'whisper') out.push('whisper');
     if (state.speechProvider === 'whisper') out.push('model-download');
     out.push('finish');
@@ -573,7 +579,13 @@
   // ── Wire up: Finish screen ────────────────────────────────────────
   function populateSummary() {
     const rows = [];
-    if (state.llmProvider === 'openrouter') {
+    if (state.managedAiReady) {
+      rows.push({
+        label: '<i class="fas fa-shield-halved"></i> AI Engine',
+        value: 'Built-in Backend AI (Ready)',
+        cls: 'ok',
+      });
+    } else if (state.llmProvider === 'openrouter') {
       const ok = !!(state.openrouterKey || state.openrouterConfigured);
       rows.push({
         label: '<i class="fas fa-bolt"></i> OpenRouter AI',
@@ -803,24 +815,26 @@
   // ── Boot ──────────────────────────────────────────────────────────
   showScreen('welcome');
 
-  // Pre-populate AI provider keys from existing .env (if any) so users with
-  // a partial config don't have to retype.
+  // Pre-populate backend AI state so onboarding skips asking for API keys when ready.
   if (window.electronAPI && window.electronAPI.getFirstRunStatus) {
     window.electronAPI.getFirstRunStatus().then((s) => {
       if (!s) return;
+      state.managedAiReady = !!s.managedAiReady;
+      state.llmConfigured = !!s.llmConfigured;
       if (s.openrouterModel && openrouterModelInput) {
         state.openrouterModel = s.openrouterModel;
         openrouterModelInput.value = s.openrouterModel;
       }
       if (s.openrouterConfigured) {
         state.openrouterConfigured = true;
-        if (openrouterInput) openrouterInput.placeholder = '•••••••••••••••• (already set)';
+        if (openrouterInput) openrouterInput.placeholder = '•••••••••••••••• (managed in backend)';
       }
       if (s.geminiConfigured) {
         state.geminiConfigured = true;
-        geminiInput.placeholder = '•••••••••••••••• (already set)';
+        if (geminiInput) geminiInput.placeholder = '•••••••••••••••• (managed in backend)';
       }
       selectLlmProvider(s.llmProvider || (s.geminiConfigured && !s.openrouterConfigured ? 'gemini' : 'openrouter'));
+      refreshStepper();
     }).catch(() => {});
   }
 })();

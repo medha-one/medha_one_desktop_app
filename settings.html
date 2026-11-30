@@ -548,76 +548,77 @@
             <div class="settings-section">
                 <div class="settings-section-title">
                     <i class="fas fa-robot"></i>
-                    AI Model Provider
+                    AI Backend Service
                 </div>
                 <div class="settings-section-content">
                     <div class="settings-item">
                         <div>
-                            <div class="settings-item-label">LLM Provider</div>
-                            <div class="settings-item-description">Use OpenRouter (free &amp; multi-model) or Google
-                                Gemini directly</div>
+                            <div class="settings-item-label" id="managedAiLabel">Built-in Backend AI Ready</div>
+                            <div class="settings-item-description" id="managedAiDesc">API authentication is handled securely in the backend — no user key required</div>
                         </div>
-                        <select class="input-field" id="llmProvider">
-                            <option value="openrouter">OpenRouter (Recommended)</option>
-                            <option value="gemini">Google Gemini</option>
-                        </select>
-                    </div>
-
-                    <div id="openrouterFields" class="settings-group">
-                        <div class="settings-item">
-                            <div>
-                                <div class="settings-item-label">OpenRouter API Key</div>
-                                <div class="settings-item-description">Get a key from openrouter.ai/keys</div>
-                            </div>
-                            <input type="password" class="input-field" id="openrouterKey" placeholder="sk-or-v1-...">
-                        </div>
-                        <div class="settings-item">
-                            <div class="settings-stack">
-                                <div>
-                                    <div class="settings-item-label">OpenRouter Model / Routing</div>
-                                    <div class="settings-item-description"><code>auto</code> enables multi-tier
-                                        specialization (DeepSeek V3 verbal, Qwen 2.5 Coder coding, Gemini 2.5 Flash
-                                        vision, Nemotron 3.5 Lightning fallback)</div>
-                                </div>
-                                <input type="text" class="input-field" id="openrouterModel"
-                                    list="openrouterModelPresets" placeholder="auto" style="max-width: 100%;">
-                                <datalist id="openrouterModelPresets">
-                                    <option value="auto">auto (Multi-tier specialized routing — recommended)</option>
-                                    <option value="qwen/qwen-2.5-coder-32b-instruct">qwen/qwen-2.5-coder-32b-instruct
-                                        (Coding)</option>
-                                    <option value="deepseek/deepseek-chat">deepseek/deepseek-chat (Verbal / Coding Alt)
-                                    </option>
-                                    <option value="meta-llama/llama-3.3-70b-instruct">meta-llama/llama-3.3-70b-instruct
-                                        (Reasoning)</option>
-                                    <option value="google/gemini-2.5-flash">google/gemini-2.5-flash (Vision)</option>
-                                    <option value="google/gemini-2.5-flash-lite">google/gemini-2.5-flash-lite (Vision
-                                        Fallback)</option>
-                                    <option value="nvidia/nemotron-3.5-super-vl">nvidia/nemotron-3.5-super-vl (Vision
-                                        VL)</option>
-                                    <option value="nvidia/nemotron-3.5-lightning">nvidia/nemotron-3.5-lightning (Rapid
-                                        Fallback)</option>
-                                    <option value="openrouter/free">openrouter/free (Free router)</option>
-                                </datalist>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="geminiFields" class="settings-group">
-                        <div class="settings-item">
-                            <div>
-                                <div class="settings-item-label">Google Gemini API Key</div>
-                                <div class="settings-item-description">Direct key from aistudio.google.com/apikey</div>
-                            </div>
-                            <input type="password" class="input-field" id="geminiKey" placeholder="AIza...">
-                        </div>
-                    </div>
-
-                    <div class="settings-item">
-                        <div id="llmTestStatus" class="settings-note">Test your active provider connection</div>
                         <button type="button" class="btn" id="testLlmBtn">
                             <i class="fas fa-plug"></i> Test Connection
                         </button>
                     </div>
+                    <div class="settings-item">
+                        <div id="llmTestStatus" class="settings-note">Backend AI connected and ready to answer questions</div>
+                    </div>
+
+                    <details id="customKeyOverrides" style="margin-top: 6px;">
+                        <summary style="cursor: pointer; font-size: 11.5px; color: rgba(255,255,255,0.72); user-select: none; padding: 4px 2px;">
+                            Advanced: Custom API Key Override (Optional)
+                        </summary>
+                        <div style="margin-top: 10px;">
+                            <div class="settings-item">
+                                <div>
+                                    <div class="settings-item-label">LLM Provider</div>
+                                    <div class="settings-item-description">Use OpenRouter or Google Gemini directly</div>
+                                </div>
+                                <select class="input-field" id="llmProvider">
+                                    <option value="openrouter">OpenRouter</option>
+                                    <option value="gemini">Google Gemini</option>
+                                </select>
+                            </div>
+
+                            <div id="openrouterFields" class="settings-group">
+                                <div class="settings-item">
+                                    <div>
+                                        <div class="settings-item-label">Custom OpenRouter Key</div>
+                                        <div class="settings-item-description">Leave blank to keep using backend key</div>
+                                    </div>
+                                    <input type="password" class="input-field" id="openrouterKey" placeholder="Optional override (sk-or-v1-...)">
+                                </div>
+                                <div class="settings-item">
+                                    <div class="settings-stack">
+                                        <div>
+                                            <div class="settings-item-label">OpenRouter Model / Routing</div>
+                                            <div class="settings-item-description"><code>auto</code> enables multi-tier specialization</div>
+                                        </div>
+                                        <input type="text" class="input-field" id="openrouterModel"
+                                            list="openrouterModelPresets" placeholder="auto" style="max-width: 100%;">
+                                        <datalist id="openrouterModelPresets">
+                                            <option value="auto">auto (Multi-tier specialized routing — recommended)</option>
+                                            <option value="qwen/qwen-2.5-coder-32b-instruct">qwen/qwen-2.5-coder-32b-instruct (Coding)</option>
+                                            <option value="deepseek/deepseek-chat">deepseek/deepseek-chat (Verbal / Coding Alt)</option>
+                                            <option value="meta-llama/llama-3.3-70b-instruct">meta-llama/llama-3.3-70b-instruct (Reasoning)</option>
+                                            <option value="google/gemini-2.5-flash">google/gemini-2.5-flash (Vision)</option>
+                                            <option value="nvidia/nemotron-3.5-lightning">nvidia/nemotron-3.5-lightning (Rapid Fallback)</option>
+                                        </datalist>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="geminiFields" class="settings-group">
+                                <div class="settings-item">
+                                    <div>
+                                        <div class="settings-item-label">Custom Gemini Key</div>
+                                        <div class="settings-item-description">Leave blank to keep using backend key</div>
+                                    </div>
+                                    <input type="password" class="input-field" id="geminiKey" placeholder="Optional override">
+                                </div>
+                            </div>
+                        </div>
+                    </details>
                 </div>
             </div>
 

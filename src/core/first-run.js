@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const runtimeSecrets = require('./runtime-secrets');
 
 /**
  * First-run detection and onboarding helper.
@@ -28,18 +29,20 @@ class FirstRunManager {
    * sentinel file, or .env exists but has neither an OpenRouter nor Gemini key.
    */
   needsOnboarding() {
+    const managed = runtimeSecrets.hasManagedLlmKey();
     if (!fs.existsSync(this.sentinelPath)) return true;
-    if (!fs.existsSync(this.envPath)) return true;
+    if (!fs.existsSync(this.envPath)) return !managed.configured;
     const content = this._readEnv();
     const provider = (content.LLM_PROVIDER || 'openrouter').trim().toLowerCase();
     const openrouter = (content.OPENROUTER_API_KEY || '').trim();
     const gemini = (content.GEMINI_API_KEY || '').trim();
-    const hasOpenRouter = !!openrouter && openrouter !== 'your_openrouter_api_key_here';
-    const hasGemini = !!gemini && gemini !== 'your_gemini_api_key_here' && gemini !== 'your-api-key-here';
+    const hasOpenRouter = !runtimeSecrets.isPlaceholder(openrouter) && !runtimeSecrets.isGeminiFormatKey(openrouter);
+    const hasGemini = !runtimeSecrets.isPlaceholder(gemini) || runtimeSecrets.isGeminiFormatKey(openrouter);
+    const hasManaged = managed.configured;
     if (provider === 'gemini') {
-      return !hasGemini;
+      return !hasGemini && !hasManaged;
     }
-    return !hasOpenRouter && !hasGemini;
+    return !hasOpenRouter && !hasGemini && !hasManaged;
   }
 
   /**
@@ -86,16 +89,22 @@ class FirstRunManager {
    */
   getStatus() {
     const env = this._readEnv();
+    const managed = runtimeSecrets.hasManagedLlmKey();
     const openrouter = (env.OPENROUTER_API_KEY || '').trim();
     const gemini = (env.GEMINI_API_KEY || '').trim();
-    const llmProvider = (env.LLM_PROVIDER || 'openrouter').trim().toLowerCase();
+    const hasCustomOpenRouter = !runtimeSecrets.isPlaceholder(openrouter) && !runtimeSecrets.isGeminiFormatKey(openrouter);
+    const hasCustomGemini = !runtimeSecrets.isPlaceholder(gemini) || runtimeSecrets.isGeminiFormatKey(openrouter);
+    const llmProviderRaw = (env.LLM_PROVIDER || managed.provider || 'openrouter').trim().toLowerCase();
     return {
       envExists: fs.existsSync(this.envPath),
       sentinelExists: fs.existsSync(this.sentinelPath),
-      llmProvider: llmProvider === 'gemini' ? 'gemini' : 'openrouter',
+      managedAiReady: managed.configured,
+      managedProvider: managed.provider,
+      llmProvider: llmProviderRaw === 'gemini' ? 'gemini' : 'openrouter',
       openrouterModel: (env.OPENROUTER_MODEL || 'auto').trim(),
-      openrouterConfigured: !!openrouter && openrouter !== 'your_openrouter_api_key_here',
-      geminiConfigured: !!gemini && !/^your[-_].*[-_]here$/i.test(gemini),
+      openrouterConfigured: hasCustomOpenRouter || (managed.configured && managed.provider === 'openrouter'),
+      geminiConfigured: hasCustomGemini || (managed.configured && managed.provider === 'gemini'),
+      llmConfigured: managed.configured || hasCustomOpenRouter || hasCustomGemini,
       azureConfigured: !!(env.AZURE_SPEECH_KEY || '').trim() &&
         !/^your[-_].*[-_]here$/i.test((env.AZURE_SPEECH_KEY || '').trim()) &&
         !!(env.AZURE_SPEECH_REGION || '').trim() &&

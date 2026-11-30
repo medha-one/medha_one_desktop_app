@@ -110,9 +110,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whisperResponseTargetSelect) whisperResponseTargetSelect.value = settings.whisperResponseTarget || 'both';
         if (whisperSegmentMsInput) whisperSegmentMsInput.value = settings.whisperSegmentMs || '';
         if (llmProviderSelect) llmProviderSelect.value = settings.llmProvider || 'openrouter';
-        if (openrouterKeyInput) openrouterKeyInput.value = settings.openrouterKey || '';
+        if (openrouterKeyInput) openrouterKeyInput.value = '';
         if (openrouterModelInput) openrouterModelInput.value = settings.openrouterModel || 'auto';
-        if (geminiKeyInput) geminiKeyInput.value = settings.geminiKey || '';
+        if (geminiKeyInput) geminiKeyInput.value = '';
+        const managedAiLabel = document.getElementById('managedAiLabel');
+        const managedAiDesc = document.getElementById('managedAiDesc');
+        if (managedAiLabel && managedAiDesc) {
+            if (settings.managedAiReady || settings.llmConfigured) {
+                managedAiLabel.textContent = 'Built-in Backend AI Ready';
+                managedAiDesc.textContent = 'API credentials are secured in the backend — no setup needed';
+            } else {
+                managedAiLabel.textContent = 'Backend AI Not Configured';
+                managedAiDesc.textContent = 'Expand Advanced below to add your own API key';
+            }
+        }
         if (windowGapInput) windowGapInput.value = settings.windowGap || '';
 
         // Set C++ as default if no coding language is specified
@@ -174,9 +185,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whisperResponseTargetSelect) settings.whisperResponseTarget = whisperResponseTargetSelect.value;
         if (whisperSegmentMsInput) settings.whisperSegmentMs = whisperSegmentMsInput.value;
         if (llmProviderSelect) settings.llmProvider = llmProviderSelect.value;
-        if (openrouterKeyInput) settings.openrouterKey = openrouterKeyInput.value;
+        if (openrouterKeyInput && openrouterKeyInput.value.trim()) settings.openrouterKey = openrouterKeyInput.value.trim();
         if (openrouterModelInput) settings.openrouterModel = openrouterModelInput.value;
-        if (geminiKeyInput) settings.geminiKey = geminiKeyInput.value;
+        if (geminiKeyInput && geminiKeyInput.value.trim()) settings.geminiKey = geminiKeyInput.value.trim();
         if (windowGapInput) settings.windowGap = windowGapInput.value;
         if (codingLanguageSelect) settings.codingLanguage = codingLanguageSelect.value;
         if (activeSkillSelect) settings.activeSkill = activeSkillSelect.value;
@@ -257,29 +268,34 @@ document.addEventListener('DOMContentLoaded', () => {
     if (testLlmBtn) {
         testLlmBtn.addEventListener('click', async () => {
             saveSettings();
+            const customOrKey = openrouterKeyInput ? openrouterKeyInput.value.trim() : '';
+            const customGemKey = geminiKeyInput ? geminiKeyInput.value.trim() : '';
+            const hasCustom = !!(customOrKey || customGemKey);
             const provider = llmProviderSelect ? llmProviderSelect.value : 'openrouter';
             if (llmTestStatus) {
-                llmTestStatus.textContent = `Testing ${provider}...`;
+                llmTestStatus.textContent = 'Testing backend AI connection...';
                 llmTestStatus.style.color = '#fbbf24';
             }
             testLlmBtn.disabled = true;
             try {
-                const payload = provider === 'openrouter'
-                    ? {
-                        provider: 'openrouter',
-                        apiKey: openrouterKeyInput ? openrouterKeyInput.value.trim() : '',
-                        model: openrouterModelInput ? openrouterModelInput.value.trim() : 'openrouter/free'
-                    }
-                    : {
-                        provider: 'gemini',
-                        apiKey: geminiKeyInput ? geminiKeyInput.value.trim() : ''
-                    };
+                const payload = hasCustom
+                    ? (customOrKey
+                        ? {
+                            provider: 'openrouter',
+                            apiKey: customOrKey,
+                            model: openrouterModelInput ? openrouterModelInput.value.trim() : 'auto'
+                        }
+                        : {
+                            provider: 'gemini',
+                            apiKey: customGemKey
+                        })
+                    : {};
                 const res = window.electronAPI && window.electronAPI.testLLMConnection
                     ? await window.electronAPI.testLLMConnection(payload)
                     : await window.electronAPI.testGeminiConnection(payload);
                 if (llmTestStatus) {
                     if (res && res.success) {
-                        llmTestStatus.textContent = `Connected (${res.model || provider}, ${res.latency || 0}ms)`;
+                        llmTestStatus.textContent = `Connected (${res.model || res.provider || provider}, ${res.latency || 0}ms)`;
                         llmTestStatus.style.color = '#4ade80';
                     } else {
                         llmTestStatus.textContent = (res && res.error) || 'Connection failed';
