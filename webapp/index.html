@@ -554,6 +554,10 @@
       </nav>
 
       <div class="nav-right">
+        <button class="ghost-pill" id="nav-auth-btn" type="button" aria-label="Log in or sign up">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span id="nav-auth-label">Log In</span>
+        </button>
         <a class="ghost-pill" href="https://github.com/TechyCSR/Medha-one" target="_blank" rel="noopener" aria-label="Star Medha-one on GitHub">
           <svg class="ic"><use href="#i-github"/></svg>
           <svg class="ic star-ic"><use href="#i-star"/></svg>
@@ -576,6 +580,7 @@
       <a href="#how">How it works</a>
       <a href="#download">Download</a>
       <a href="#faq">FAQ</a>
+      <a href="#account" id="mobile-auth-link">Log In / Sign Up</a>
       <a class="mobile-dl-card" href="https://github.com/TechyCSR/Medha-one/releases/latest" target="_blank" rel="noopener">
         <span class="mobile-dl-icon"><svg class="ic dl-ic"><use href="#i-download"/></svg></span>
         <span class="mobile-dl-text">
@@ -903,6 +908,110 @@ cd Medha-one</code></pre>
       </div>
     </div>
   </footer>
+
+  <!-- Auth Modal (Supabase Email + Google OAuth) -->
+  <div class="auth-backdrop" id="auth-backdrop" hidden>
+    <div class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="web-auth-title">
+      <div class="auth-modal-head">
+        <div>
+          <h2 id="web-auth-title">Sign in to Medha-one</h2>
+          <p id="web-auth-sub">Sync your profile, resume, and interview sessions across web &amp; desktop.</p>
+        </div>
+        <button class="auth-close" id="auth-close-btn" type="button" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="web-auth-signed" class="web-auth-signed hidden">
+        <div class="web-auth-signed-top">
+          <div class="web-auth-user">
+            <div class="web-auth-avatar" id="web-auth-avatar">M</div>
+            <div>
+              <div class="web-auth-name" id="web-auth-name">Account</div>
+              <div class="web-auth-email" id="web-auth-email"></div>
+              <div class="web-auth-badge" id="web-auth-badge">Connected to Supabase</div>
+            </div>
+          </div>
+          <button class="ghost-pill" id="web-auth-signout" type="button">Sign Out</button>
+        </div>
+        <div id="web-account-form" class="web-account-form">
+          <label class="web-field">
+            <span>Full Name</span>
+            <input type="text" id="web-acc-fullname" placeholder="Your full name">
+          </label>
+          <label class="web-field">
+            <span>Target Role</span>
+            <input type="text" id="web-acc-role" placeholder="Software Engineer">
+          </label>
+          <div class="web-acc-row2">
+            <label class="web-field">
+              <span>Experience Level</span>
+              <select id="web-acc-level">
+                <option value="Intern / New Grad">Intern / New Grad</option>
+                <option value="Junior">Junior</option>
+                <option value="Mid-Level">Mid-Level</option>
+                <option value="Senior">Senior</option>
+                <option value="Staff / Principal">Staff / Principal</option>
+              </select>
+            </label>
+            <label class="web-field">
+              <span>Target Companies</span>
+              <input type="text" id="web-acc-companies" placeholder="Google, Stripe">
+            </label>
+          </div>
+          <button class="web-auth-submit" id="web-acc-save" type="button">Save &amp; Sync Account</button>
+        </div>
+        <div id="web-sync-summary" class="web-sync-summary hidden"></div>
+      </div>
+
+      <div id="web-auth-form">
+        <button class="web-auth-google" id="web-auth-google" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.41-.19-2.08H12z"/>
+            <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.61-2.42l-3.3-2.56c-.91.61-2.08.97-3.31.97-2.55 0-4.71-1.72-5.48-4.04l-3.41 2.63C4.76 19.86 8.12 22 12 22z"/>
+            <path fill="#4A90E2" d="M6.52 13.95A5.99 5.99 0 0 1 6.2 12c0-.68.12-1.33.32-1.95L3.11 7.42A9.99 9.99 0 0 0 2 12c0 1.61.39 3.13 1.11 4.58l3.41-2.63z"/>
+            <path fill="#FBBC05" d="M12 6.01c1.47 0 2.79.5 3.83 1.49l2.87-2.87C16.95 2.99 14.7 2 12 2 8.12 2 4.76 4.14 3.11 7.42l3.41 2.63C7.29 7.73 9.45 6.01 12 6.01z"/>
+          </svg>
+          Continue with Google
+        </button>
+
+        <div class="web-auth-divider">or continue with email</div>
+
+        <div class="web-auth-tabs">
+          <button class="web-auth-tab active" id="web-tab-login" type="button">Log In</button>
+          <button class="web-auth-tab" id="web-tab-signup" type="button">Sign Up</button>
+        </div>
+
+        <label class="web-field hidden" id="web-name-wrap">
+          <span>Full Name</span>
+          <input type="text" id="web-auth-fullname" placeholder="Your full name" autocomplete="name">
+        </label>
+
+        <label class="web-field">
+          <span>Email</span>
+          <input type="email" id="web-auth-email-in" placeholder="you@example.com" autocomplete="email">
+        </label>
+
+        <label class="web-field">
+          <span>Password</span>
+          <input type="password" id="web-auth-password" placeholder="••••••••" autocomplete="current-password">
+        </label>
+
+        <div class="hidden" id="web-otp-wrap">
+          <label class="web-field">
+            <span>Email Verification Code</span>
+            <input type="text" id="web-auth-otp" placeholder="Enter verification code">
+          </label>
+          <div style="display:flex; gap:8px; margin-bottom:8px;">
+            <button class="web-auth-submit" id="web-auth-verify" type="button" style="flex:1;">Verify Email</button>
+            <button class="ghost-pill" id="web-auth-resend" type="button">Resend</button>
+          </div>
+        </div>
+
+        <button class="web-auth-submit" id="web-auth-submit" type="button">Log In</button>
+      </div>
+
+      <p class="web-auth-msg hidden" id="web-auth-msg"></p>
+    </div>
+  </div>
 
   <script src="script.js" defer></script>
 </body>

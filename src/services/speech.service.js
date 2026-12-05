@@ -1,384 +1,3 @@
-// Enhanced polyfills for Azure Speech SDK in Node.js environment
-if (typeof window === 'undefined') {
-  global.window = {
-    navigator: {
-      userAgent: 'Node.js',
-      platform: 'node',
-      mediaDevices: {
-        getUserMedia: () => Promise.resolve({
-          getAudioTracks: () => [],
-          getTracks: () => [],
-          stop: () => {}
-        }),
-        getSupportedConstraints: () => ({
-          audio: true,
-          video: false,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          sampleRate: true,
-          sampleSize: true,
-          channelCount: true
-        }),
-        enumerateDevices: () => Promise.resolve([
-          {
-            deviceId: 'default',
-            kind: 'audioinput',
-            label: 'Default - Microphone',
-            groupId: 'default'
-          }
-        ])
-      }
-    },
-    document: {
-      createElement: (tagName) => {
-        const element = {
-          addEventListener: () => {},
-          removeEventListener: () => {},
-          setAttribute: () => {},
-          getAttribute: () => null,
-          style: {},
-          tagName: tagName.toUpperCase(),
-          nodeType: 1,
-          nodeName: tagName.toUpperCase(),
-          appendChild: () => {},
-          removeChild: () => {},
-          insertBefore: () => {},
-          cloneNode: () => element,
-          hasAttribute: () => false,
-          removeAttribute: () => {},
-          click: () => {},
-          focus: () => {},
-          blur: () => {}
-        };
-
-        if (tagName.toLowerCase() === 'audio') {
-          Object.assign(element, {
-            play: () => Promise.resolve(),
-            pause: () => {},
-            load: () => {},
-            canPlayType: () => 'probably',
-            volume: 1,
-            muted: false,
-            paused: true,
-            ended: false,
-            currentTime: 0,
-            duration: 0,
-            playbackRate: 1,
-            defaultPlaybackRate: 1,
-            readyState: 4,
-            networkState: 1,
-            autoplay: false,
-            loop: false,
-            controls: false,
-            crossOrigin: null,
-            preload: 'metadata',
-            src: '',
-            currentSrc: ''
-          });
-        }
-
-        return element;
-      },
-      getElementById: () => null,
-      getElementsByTagName: () => [],
-      getElementsByClassName: () => [],
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      body: {
-        appendChild: () => {},
-        removeChild: () => {},
-        insertBefore: () => {},
-        style: {}
-      },
-      head: {
-        appendChild: () => {},
-        removeChild: () => {},
-        insertBefore: () => {},
-        style: {}
-      }
-    },
-    location: {
-      href: 'file:///',
-      protocol: 'file:',
-      host: '',
-      hostname: '',
-      port: '',
-      pathname: '/',
-      search: '',
-      hash: '',
-      origin: 'file://'
-    },
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    setTimeout: global.setTimeout,
-    clearTimeout: global.clearTimeout,
-    setInterval: global.setInterval,
-    clearInterval: global.clearInterval,
-    requestAnimationFrame: (callback) => global.setTimeout(callback, 16),
-    cancelAnimationFrame: global.clearTimeout,
-    console: global.console || {
-      log: () => {},
-      error: () => {},
-      warn: () => {},
-      info: () => {},
-      debug: () => {}
-    },
-    AudioContext: class AudioContext {
-      constructor() {
-        this.state = 'running';
-        this.sampleRate = 16000;
-        this.currentTime = 0;
-        this.listener = {
-          setPosition: () => {},
-          setOrientation: () => {}
-        };
-        this.destination = {
-          connect: () => {},
-          disconnect: () => {},
-          channelCount: 2,
-          channelCountMode: 'explicit',
-          channelInterpretation: 'speakers'
-        };
-      }
-      createMediaStreamSource(stream) {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          mediaStream: stream
-        };
-      }
-      createGain() {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          gain: {
-            value: 1,
-            setValueAtTime: () => {},
-            linearRampToValueAtTime: () => {},
-            exponentialRampToValueAtTime: () => {}
-          }
-        };
-      }
-      createScriptProcessor(bufferSize = 4096, inputChannels = 1, outputChannels = 1) {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          onaudioprocess: null,
-          bufferSize,
-          numberOfInputs: inputChannels,
-          numberOfOutputs: outputChannels
-        };
-      }
-      createAnalyser() {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          fftSize: 2048,
-          frequencyBinCount: 1024,
-          minDecibels: -100,
-          maxDecibels: -30,
-          smoothingTimeConstant: 0.8,
-          getByteFrequencyData: () => {},
-          getByteTimeDomainData: () => {},
-          getFloatFrequencyData: () => {},
-          getFloatTimeDomainData: () => {}
-        };
-      }
-      decodeAudioData() {
-        return Promise.resolve({
-          length: 44100,
-          sampleRate: 44100,
-          numberOfChannels: 1,
-          duration: 1,
-          getChannelData: () => new Float32Array(44100)
-        });
-      }
-      suspend() {
-        this.state = 'suspended';
-        return Promise.resolve();
-      }
-      resume() {
-        this.state = 'running';
-        return Promise.resolve();
-      }
-      close() {
-        this.state = 'closed';
-        return Promise.resolve();
-      }
-    },
-    webkitAudioContext: class webkitAudioContext {
-      constructor() {
-        this.state = 'running';
-        this.sampleRate = 16000;
-        this.currentTime = 0;
-        this.listener = {
-          setPosition: () => {},
-          setOrientation: () => {}
-        };
-        this.destination = {
-          connect: () => {},
-          disconnect: () => {},
-          channelCount: 2,
-          channelCountMode: 'explicit',
-          channelInterpretation: 'speakers'
-        };
-      }
-      createMediaStreamSource(stream) {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          mediaStream: stream
-        };
-      }
-      createGain() {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          gain: {
-            value: 1,
-            setValueAtTime: () => {},
-            linearRampToValueAtTime: () => {},
-            exponentialRampToValueAtTime: () => {}
-          }
-        };
-      }
-      createScriptProcessor(bufferSize = 4096, inputChannels = 1, outputChannels = 1) {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          onaudioprocess: null,
-          bufferSize,
-          numberOfInputs: inputChannels,
-          numberOfOutputs: outputChannels
-        };
-      }
-      createAnalyser() {
-        return {
-          connect: () => {},
-          disconnect: () => {},
-          fftSize: 2048,
-          frequencyBinCount: 1024,
-          minDecibels: -100,
-          maxDecibels: -30,
-          smoothingTimeConstant: 0.8,
-          getByteFrequencyData: () => {},
-          getByteTimeDomainData: () => {},
-          getFloatFrequencyData: () => {},
-          getFloatTimeDomainData: () => {}
-        };
-      }
-      decodeAudioData() {
-        return Promise.resolve({
-          length: 44100,
-          sampleRate: 44100,
-          numberOfChannels: 1,
-          duration: 1,
-          getChannelData: () => new Float32Array(44100)
-        });
-      }
-      suspend() {
-        this.state = 'suspended';
-        return Promise.resolve();
-      }
-      resume() {
-        this.state = 'running';
-        return Promise.resolve();
-      }
-      close() {
-        this.state = 'closed';
-        return Promise.resolve();
-      }
-    },
-    URL: class URL {
-      constructor(url) {
-        this.href = url;
-        this.protocol = 'https:';
-        this.host = 'localhost';
-        this.hostname = 'localhost';
-        this.port = '';
-        this.pathname = '/';
-        this.search = '';
-        this.hash = '';
-        this.origin = 'https://localhost';
-      }
-      toString() {
-        return this.href;
-      }
-    },
-    Blob: class Blob {
-      constructor(parts = [], options = {}) {
-        this.size = 0;
-        this.type = options.type || '';
-        this.parts = parts;
-      }
-      slice() {
-        return new Blob();
-      }
-      stream() {
-        return new ReadableStream();
-      }
-      text() {
-        return Promise.resolve('');
-      }
-      arrayBuffer() {
-        return Promise.resolve(new ArrayBuffer(0));
-      }
-    },
-    File: class File {
-      constructor(parts, name, options = {}) {
-        this.name = name;
-        this.size = 0;
-        this.type = options.type || '';
-        this.lastModified = Date.now();
-        this.parts = parts;
-      }
-      slice() {
-        return new File([], this.name);
-      }
-      stream() {
-        return new ReadableStream();
-      }
-      text() {
-        return Promise.resolve('');
-      }
-      arrayBuffer() {
-        return Promise.resolve(new ArrayBuffer(0));
-      }
-    }
-  };
-  global.document = global.window.document;
-  global.navigator = global.window.navigator;
-  global.AudioContext = global.window.AudioContext;
-  global.webkitAudioContext = global.window.webkitAudioContext;
-  global.URL = global.window.URL;
-  global.Blob = global.window.Blob;
-  global.File = global.window.File;
-
-  if (!global.performance) {
-    global.performance = {
-      now: () => Date.now(),
-      mark: () => {},
-      measure: () => {},
-      clearMarks: () => {},
-      clearMeasures: () => {},
-      getEntriesByName: () => [],
-      getEntriesByType: () => []
-    };
-  }
-
-  if (!global.crypto) {
-    global.crypto = {
-      getRandomValues: (arr) => {
-        for (let i = 0; i < arr.length; i++) {
-          arr[i] = Math.floor(Math.random() * 256);
-        }
-        return arr;
-      }
-    };
-  }
-}
-
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -387,13 +6,6 @@ const { EventEmitter } = require('events');
 const logger = require('../core/logger').createServiceLogger('SPEECH');
 const config = require('../core/config');
 const WhisperWorkerService = require('./whisper-worker.service');
-
-let sdk = null;
-try {
-  sdk = require('microsoft-cognitiveservices-speech-sdk');
-} catch (error) {
-  logger.warn('Azure Speech SDK unavailable', { error: error.message });
-}
 
 let recorder = null;
 try {
@@ -405,17 +17,13 @@ try {
 class SpeechService extends EventEmitter {
   constructor() {
     super();
-    this.recognizer = null;
     this.isRecording = false;
-    this.audioConfig = null;
-    this.speechConfig = null;
     this.sessionStartTime = null;
     this.retryCount = 0;
     this.maxRetries = 3;
-    this.pushStream = null;
     this.recording = null;
     this.available = false;
-    this.provider = 'disabled';
+    this.provider = 'whisper';
     this.runtimeSettings = {};
     this.segmentBuffers = [];
     this.segmentBytes = 0;
@@ -437,87 +45,17 @@ class SpeechService extends EventEmitter {
 
   initializeClient() {
     this._cleanup();
-    this.provider = 'disabled';
+    this.provider = 'whisper';
     this.available = false;
-    this.speechConfig = null;
     this.whisperCommand = null;
-
-    const provider = this._getConfiguredProvider();
-    this.provider = provider;
-
-    if (provider === 'azure') {
-      this._initializeAzureClient();
-      return;
-    }
-
-    if (provider === 'whisper') {
-      this._initializeWhisperClient();
-      return;
-    }
-
-    const reason = 'Speech recognition disabled. Configure Azure or local Whisper.';
-    logger.warn(reason);
-    this.emit('status', reason);
-  }
-
-  _initializeAzureClient() {
-    try {
-      if (!sdk) {
-        throw new Error('Azure Speech SDK dependency is not installed');
-      }
-
-      if (!recorder || typeof recorder.record !== 'function') {
-        throw new Error('Local microphone recorder dependency is not installed');
-      }
-
-      const subscriptionKey = this._getSetting('azureKey') || process.env.AZURE_SPEECH_KEY;
-      const region = this._getSetting('azureRegion') || process.env.AZURE_SPEECH_REGION;
-
-      if (!subscriptionKey || !region || this._isPlaceholderValue(subscriptionKey) || this._isPlaceholderValue(region)) {
-        const reason = 'Azure Speech credentials not found. Speech recognition disabled.';
-        logger.warn('Speech service disabled (missing or placeholder Azure credentials)');
-        this.emit('status', reason);
-        return;
-      }
-
-      this.speechConfig = sdk.SpeechConfig.fromSubscription(subscriptionKey, region);
-
-      const azureConfig = config.get('speech.azure') || {};
-      this.speechConfig.speechRecognitionLanguage = azureConfig.language || 'en-US';
-      this.speechConfig.outputFormat = sdk.OutputFormat.Detailed;
-      this.speechConfig.setProperty(sdk.PropertyId.SpeechServiceConnection_InitialSilenceTimeoutMs, '5000');
-      this.speechConfig.setProperty(sdk.PropertyId.SpeechServiceConnection_EndSilenceTimeoutMs, '2000');
-      this.speechConfig.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs, '2000');
-
-      if (azureConfig.enableDictation) {
-        this.speechConfig.enableDictation();
-      }
-
-      if (azureConfig.enableAudioLogging) {
-        this.speechConfig.enableAudioLogging();
-      }
-
-      this.available = true;
-      logger.info('Azure Speech service initialized successfully', {
-        region,
-        language: azureConfig.language || 'en-US'
-      });
-      this.emit('status', 'Azure Speech Services ready');
-    } catch (error) {
-      logger.error('Failed to initialize Azure Speech client', {
-        error: error.message,
-        stack: error.stack
-      });
-      this.available = false;
-      this.emit('status', 'Azure speech unavailable');
-    }
+    this._initializeWhisperClient();
   }
 
   _initializeWhisperClient() {
     try {
       this.whisperCommand = this._resolveWhisperCommand();
       if (!this.whisperCommand) {
-        const reason = 'Local Whisper unavailable. Install the Whisper CLI or set WHISPER_COMMAND.';
+        const reason = 'Built-in Whisper runtime unavailable. Check Python/faster-whisper installation.';
         logger.warn(reason);
         this.emit('status', reason);
         return;
@@ -525,8 +63,9 @@ class SpeechService extends EventEmitter {
 
       this.available = true;
       this._configureWhisperWorker();
-      logger.info('Local Whisper service initialized successfully', {
+      logger.info('Built-in faster-whisper service initialized successfully', {
         command: [this.whisperCommand.command, ...this.whisperCommand.baseArgs].join(' '),
+        source: this.whisperCommand.source,
         model: this._getWhisperModel(),
         language: this._getWhisperLanguage()
       });
@@ -544,7 +83,7 @@ class SpeechService extends EventEmitter {
   startRecording() {
     try {
       if (!this.available) {
-        const errorMsg = `Speech provider "${this.provider}" is not available`;
+        const errorMsg = 'Built-in speech recognition is unavailable on this system';
         logger.error(errorMsg);
         this.emit('error', errorMsg);
         return;
@@ -562,119 +101,12 @@ class SpeechService extends EventEmitter {
 
       this.sessionStartTime = Date.now();
       this.retryCount = 0;
-
-      if (this.provider === 'azure') {
-        this._startAzureRecording();
-        return;
-      }
-
-      if (this.provider === 'whisper') {
-        this._startWhisperRecording();
-        return;
-      }
-
-      throw new Error(`Unsupported speech provider: ${this.provider}`);
+      this._startWhisperRecording();
     } catch (error) {
       logger.error('Critical error in startRecording', { error: error.message, stack: error.stack });
       this.emit('error', `Speech recognition failed to start: ${error.message}`);
       this.isRecording = false;
     }
-  }
-
-  _startAzureRecording() {
-    if (!this.speechConfig) {
-      throw new Error('Azure Speech client not initialized');
-    }
-
-    this.isRecording = true;
-    this.emit('recording-started');
-    this.emit('status', 'Azure recording started');
-    this._cleanup();
-
-    try {
-      this.pushStream = sdk.AudioInputStream.createPushStream();
-      this.audioConfig = sdk.AudioConfig.fromStreamInput(this.pushStream);
-      this._startMicrophoneCapture();
-      this.recognizer = new sdk.SpeechRecognizer(this.speechConfig, this.audioConfig);
-    } catch (error) {
-      logger.error('Failed to start Azure recording session', { error: error.message });
-      this.emit('error', `Audio configuration failed: ${error.message}`);
-      this.isRecording = false;
-      return;
-    }
-
-    this.recognizer.recognizing = (s, e) => {
-      try {
-        if (e.result.reason === sdk.ResultReason.RecognizingSpeech) {
-          this.emit('interim-transcription', e.result.text);
-        }
-      } catch (error) {
-        logger.error('Error in recognizing handler', { error: error.message });
-      }
-    };
-
-    this.recognizer.recognized = (s, e) => {
-      try {
-        if (e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text && e.result.text.trim()) {
-          this.emit('transcription', e.result.text);
-        }
-      } catch (error) {
-        logger.error('Error in recognized handler', { error: error.message });
-      }
-    };
-
-    this.recognizer.canceled = (s, e) => {
-      logger.warn('Recognition session canceled', {
-        reason: e.reason,
-        errorCode: e.errorCode,
-        errorDetails: e.errorDetails
-      });
-
-      if (e.reason === sdk.CancellationReason.Error) {
-        const details = e.errorDetails || '';
-        if (details.includes('1006')) {
-          this.emit('error', 'Network connection failed. Please check your internet connection.');
-        } else if (details.includes('InvalidServiceCredentials')) {
-          this.emit('error', 'Invalid Azure Speech credentials. Please check AZURE_SPEECH_KEY and AZURE_SPEECH_REGION.');
-        } else if (details.includes('Forbidden')) {
-          this.emit('error', 'Access denied. Please check your Azure Speech service subscription and region.');
-        } else if (details.includes('AudioInputMicrophone_InitializationFailure')) {
-          this.emit('error', 'Microphone initialization failed. Please check microphone permissions and availability.');
-        } else {
-          this.emit('error', `Recognition error: ${details}`);
-        }
-      }
-
-      this.stopRecording();
-    };
-
-    this.recognizer.sessionStarted = (s, e) => {
-      logger.info('Recognition session started', { sessionId: e.sessionId });
-    };
-
-    this.recognizer.sessionStopped = () => {
-      this.stopRecording();
-    };
-
-    const startTimeout = setTimeout(() => {
-      logger.error('Recognition start timeout');
-      this.emit('error', 'Speech recognition start timeout. Please try again.');
-      this.stopRecording();
-    }, 10000);
-
-    this.recognizer.startContinuousRecognitionAsync(
-      () => {
-        clearTimeout(startTimeout);
-        logger.info('Continuous Azure speech recognition started successfully');
-      },
-      (error) => {
-        clearTimeout(startTimeout);
-        logger.error('Failed to start continuous recognition', { error: error.toString() });
-        this.emit('error', `Recognition startup failed: ${error}`);
-        this.isRecording = false;
-        this._cleanup();
-      }
-    );
   }
 
   _startWhisperRecording() {
@@ -965,33 +397,10 @@ class SpeechService extends EventEmitter {
       sessionDuration: `${sessionDuration}ms`
     });
 
-    if (this.provider === 'azure' && this.recognizer) {
-      try {
-        this.recognizer.stopContinuousRecognitionAsync(
-          () => {
-            this._finalizeStop('Recording stopped');
-          },
-          (error) => {
-            logger.error('Error during recognition stop', { error: error.toString() });
-            this._finalizeStop('Recording stopped');
-          }
-        );
-      } catch (error) {
-        logger.error('Error stopping recognizer', { error: error.message });
-        this._finalizeStop('Recording stopped');
-      }
-      return;
-    }
-
-    if (this.provider === 'whisper') {
-      this.isProcessingAudio = true;
-      this.emit('recording-stopped');
-      this.emit('status', 'Processing local speech…');
-      this._finalizeWhisperStop({ captureAlreadyStopped: true });
-      return;
-    }
-
-    this._finalizeStop('Recording stopped');
+    this.isProcessingAudio = true;
+    this.emit('recording-stopped');
+    this.emit('status', 'Processing local speech…');
+    this._finalizeWhisperStop({ captureAlreadyStopped: true });
   }
 
   async _finalizeWhisperStop({ captureAlreadyStopped = false } = {}) {
@@ -1039,26 +448,6 @@ class SpeechService extends EventEmitter {
       this.segmentTimer = null;
     }
 
-    if (this.recognizer) {
-      try {
-        this.recognizer.close();
-      } catch (error) {
-        logger.error('Error closing recognizer', { error: error.message });
-      }
-      this.recognizer = null;
-    }
-
-    if (this.audioConfig) {
-      try {
-        if (typeof this.audioConfig.close === 'function') {
-          this.audioConfig.close();
-        }
-      } catch (error) {
-        logger.error('Error closing audio config', { error: error.message });
-      }
-      this.audioConfig = null;
-    }
-
     if (this.recording) {
       try {
         this.recording.stop();
@@ -1069,17 +458,6 @@ class SpeechService extends EventEmitter {
     }
 
     this._stopSoundDeviceCapture();
-
-    if (this.pushStream) {
-      try {
-        if (typeof this.pushStream.close === 'function') {
-          this.pushStream.close();
-        }
-      } catch (error) {
-        logger.error('Error closing push stream', { error: error.message });
-      }
-      this.pushStream = null;
-    }
 
     this.segmentBuffers = [];
     this.segmentBytes = 0;
@@ -1092,102 +470,52 @@ class SpeechService extends EventEmitter {
   }
 
   async recognizeFromFile(audioFilePath) {
-    if (this.provider === 'azure') {
-      if (!this.speechConfig) {
-        throw new Error('Speech service not initialized');
-      }
-
-      if (!fs.existsSync(audioFilePath)) {
-        throw new Error(`Audio file not found: ${audioFilePath}`);
-      }
-
-      const audioConfig = sdk.AudioConfig.fromWavFileInput(audioFilePath);
-      const recognizer = new sdk.SpeechRecognizer(this.speechConfig, audioConfig);
-
-      return await new Promise((resolve, reject) => {
-        recognizer.recognizeOnceAsync(
-          (result) => {
-            resolve(result.reason === sdk.ResultReason.RecognizedSpeech ? result.text : '');
-            recognizer.close();
-            audioConfig.close();
-          },
-          (error) => {
-            reject(new Error(`File recognition error: ${error}`));
-            recognizer.close();
-            audioConfig.close();
-          }
-        );
-      });
+    if (!this.whisperCommand) {
+      throw new Error('Speech service not initialized');
     }
-
-    if (this.provider === 'whisper') {
-      return this._transcribeWhisperFile(audioFilePath);
-    }
-
-    throw new Error('Speech service not initialized');
+    return this._transcribeWhisperFile(audioFilePath);
   }
 
   async testConnection() {
-    if (this.provider === 'azure') {
-      if (!this.speechConfig) {
-        throw new Error('Speech service not initialized');
-      }
-
-      try {
-        const audioConfig = sdk.AudioConfig.fromDefaultMicrophoneInput();
-        const recognizer = new sdk.SpeechRecognizer(this.speechConfig, audioConfig);
-        recognizer.close();
-        audioConfig.close();
-        return { success: true, message: 'Azure connection test successful' };
-      } catch (error) {
-        return { success: false, message: error.message };
-      }
+    if (!this.whisperCommand) {
+      return { success: false, message: 'Built-in speech-to-text runtime not found' };
     }
-
-    if (this.provider === 'whisper') {
-      if (!this.whisperCommand) {
-        return { success: false, message: 'Local speech-to-text runtime not found' };
-      }
-      const mIdx = this.whisperCommand.baseArgs.indexOf('-m');
-      if (mIdx !== -1 && this.whisperCommand.baseArgs[mIdx + 1] === 'faster_whisper') {
-        const pyArgs = this.whisperCommand.baseArgs.slice(0, mIdx);
-        const probe = spawnSync(
-          this.whisperCommand.command,
-          [...pyArgs, '-c', 'import faster_whisper; print("ok")'],
-          { encoding: 'utf8', timeout: 10000, windowsHide: true }
-        );
-        if (probe.error || probe.status !== 0) {
-          const err = probe.error ? probe.error.message : `exit code ${probe.status}`;
-          return {
-            success: false,
-            message: `faster-whisper runtime detected but probe failed: ${err}`
-          };
-        }
-        return {
-          success: true,
-          message: `faster-whisper runtime works: ${this.whisperCommand.command}`
-        };
-      }
-      // Actually probe the executable to confirm it works
+    const mIdx = this.whisperCommand.baseArgs.indexOf('-m');
+    if (mIdx !== -1 && this.whisperCommand.baseArgs[mIdx + 1] === 'faster_whisper') {
+      const pyArgs = this.whisperCommand.baseArgs.slice(0, mIdx);
       const probe = spawnSync(
         this.whisperCommand.command,
-        [...this.whisperCommand.baseArgs, '--help'],
+        [...pyArgs, '-c', 'import faster_whisper, sounddevice, numpy; print("ok")'],
         { encoding: 'utf8', timeout: 10000, windowsHide: true }
       );
       if (probe.error || probe.status !== 0) {
         const err = probe.error ? probe.error.message : `exit code ${probe.status}`;
         return {
           success: false,
-          message: `Local Whisper CLI detected but probe failed: ${err}`
+          message: `faster-whisper runtime detected but probe failed: ${err}`
         };
       }
       return {
         success: true,
-        message: `Local Whisper CLI works: ${this.whisperCommand.command}`
+        message: `Built-in faster-whisper runtime works: ${this.whisperCommand.command}`
       };
     }
-
-    return { success: false, message: 'Speech service not initialized' };
+    const probe = spawnSync(
+      this.whisperCommand.command,
+      [...this.whisperCommand.baseArgs, '--help'],
+      { encoding: 'utf8', timeout: 10000, windowsHide: true }
+    );
+    if (probe.error || probe.status !== 0) {
+      const err = probe.error ? probe.error.message : `exit code ${probe.status}`;
+      return {
+        success: false,
+        message: `Local Whisper CLI detected but probe failed: ${err}`
+      };
+    }
+    return {
+      success: true,
+      message: `Local Whisper CLI works: ${this.whisperCommand.command}`
+    };
   }
 
   getStatus() {
@@ -1195,13 +523,11 @@ class SpeechService extends EventEmitter {
       provider: this.provider,
       isRecording: this.isRecording,
       isProcessingAudio: this.isProcessingAudio,
-      isInitialized: this.provider === 'azure' ? !!this.speechConfig : !!this.whisperCommand,
+      isInitialized: !!this.whisperCommand,
       sessionDuration: this.sessionStartTime ? Date.now() - this.sessionStartTime : 0,
       retryCount: this.retryCount,
       effectiveSettings: {
-        speechProvider: this.provider,
-        azureKey: this._getSetting('azureKey') || '',
-        azureRegion: this._getSetting('azureRegion') || process.env.AZURE_SPEECH_REGION || '',
+        speechProvider: 'whisper',
         whisperCommand: this._getSetting('whisperCommand') || process.env.WHISPER_COMMAND || '',
         whisperModelDir: this._getWhisperModelDir(),
         whisperModel: this._getWhisperModel(),
@@ -1211,27 +537,18 @@ class SpeechService extends EventEmitter {
         whisperSegmentMs: String(this._getWhisperSegmentMs())
       },
       config: {
-        azure: config.get('speech.azure') || {},
         whisper: config.get('speech.whisper') || {},
-        selectedProvider: this.provider
+        selectedProvider: 'whisper'
       }
     };
   }
 
   isAvailable() {
-    if (this.provider === 'azure') {
-      return !!this.speechConfig && !!this.available;
-    }
-
-    if (this.provider === 'whisper') {
-      return !!this.whisperCommand && !!this.available;
-    }
-
-    return false;
+    return !!this.whisperCommand && !!this.available;
   }
 
   isManualCaptureMode() {
-    return this.provider === 'whisper' && this._getWhisperCaptureMode() === 'manual';
+    return this._getWhisperCaptureMode() === 'manual';
   }
 
   shutdown() {
@@ -1242,7 +559,7 @@ class SpeechService extends EventEmitter {
   }
 
   updateSettings(settings = {}) {
-    const speechKeys = ['speechProvider', 'azureKey', 'azureRegion', 'whisperCommand', 'whisperModelDir', 'whisperModel', 'whisperLanguage', 'whisperCaptureMode', 'whisperDevice', 'whisperComputeType', 'whisperSegmentMs'];
+    const speechKeys = ['speechProvider', 'whisperCommand', 'whisperModelDir', 'whisperModel', 'whisperLanguage', 'whisperCaptureMode', 'whisperDevice', 'whisperComputeType', 'whisperSegmentMs'];
     let changed = false;
 
     for (const key of speechKeys) {
@@ -1265,31 +582,7 @@ class SpeechService extends EventEmitter {
     return /^(your[-_].*[-_]here|placeholder|changeme|example)$/i.test(normalized);
   }
 
-  _hasValidAzureCredentials() {
-    const subscriptionKey = this._getSetting('azureKey') || process.env.AZURE_SPEECH_KEY;
-    const region = this._getSetting('azureRegion') || process.env.AZURE_SPEECH_REGION;
-    return !this._isPlaceholderValue(subscriptionKey) && !this._isPlaceholderValue(region);
-  }
-
   _getConfiguredProvider() {
-    const provider = String(this._getSetting('speechProvider') || process.env.SPEECH_PROVIDER || '').trim().toLowerCase();
-
-    if (provider === 'azure') {
-      if (this._hasValidAzureCredentials()) {
-        return 'azure';
-      }
-      logger.warn('SPEECH_PROVIDER=azure configured without valid Azure credentials; falling back to local Whisper');
-      return 'whisper';
-    }
-
-    if (provider === 'whisper') {
-      return 'whisper';
-    }
-
-    if (this._hasValidAzureCredentials()) {
-      return 'azure';
-    }
-
     return 'whisper';
   }
 
@@ -1301,6 +594,12 @@ class SpeechService extends EventEmitter {
     const configured = this._getSetting('whisperModelDir') || process.env.WHISPER_MODEL_DIR || '';
     if (configured && path.isAbsolute(configured)) {
       return configured;
+    }
+    if (process.resourcesPath) {
+      const bundledModelDir = path.join(process.resourcesPath, '.whisper-models');
+      if (fs.existsSync(bundledModelDir)) {
+        return bundledModelDir;
+      }
     }
     const localModelDir = path.resolve(__dirname, '..', '..', '.whisper-models');
     if (fs.existsSync(localModelDir)) {
@@ -1405,6 +704,22 @@ class SpeechService extends EventEmitter {
     return String(this._getSetting('whisperComputeType') || process.env.WHISPER_COMPUTE_TYPE || 'auto').trim().toLowerCase();
   }
 
+  _getBundledWhisperCandidate() {
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    const dirs = [];
+    if (process.resourcesPath) {
+      dirs.push(path.join(process.resourcesPath, 'whisper-runtime'));
+    }
+    dirs.push(path.resolve(__dirname, '..', '..', 'build', 'whisper-runtime'));
+    for (const dir of dirs) {
+      const python = path.join(dir, `python${ext}`);
+      if (fs.existsSync(python)) {
+        return { command: python, baseArgs: ['-m', 'faster_whisper'] };
+      }
+    }
+    return null;
+  }
+
   _getProjectVenvWhisperCandidate() {
     const binDir = process.platform === 'win32' ? 'Scripts' : 'bin';
     const ext = process.platform === 'win32' ? '.exe' : '';
@@ -1427,6 +742,11 @@ class SpeechService extends EventEmitter {
       if (fs.existsSync(resolvedPython)) {
         return resolvedPython;
       }
+    }
+
+    const bundledCandidate = this._getBundledWhisperCandidate();
+    if (bundledCandidate && fs.existsSync(bundledCandidate.command)) {
+      return bundledCandidate.command;
     }
 
     const projectCandidate = this._getProjectVenvWhisperCandidate();
@@ -1663,7 +983,12 @@ class SpeechService extends EventEmitter {
       candidates.push(...this._expandConfiguredWhisperCandidates(configured));
     }
 
-    // Project-local venv (dev workflow) & persistent app userData venv
+    // Bundled self-contained runtime (installed desktop app) & project/userData venvs
+    const bundledWhisper = this._getBundledWhisperCandidate();
+    if (bundledWhisper) {
+      candidates.push({ ...bundledWhisper, source: 'bundled whisper-runtime (faster-whisper)' });
+    }
+
     const projectVenv = this._getProjectVenvWhisperCandidate();
     if (projectVenv) {
       candidates.push({ ...projectVenv, source: 'project .venv-whisper (faster-whisper)' });
@@ -2041,18 +1366,7 @@ class SpeechService extends EventEmitter {
       this._audioDataLogged = true;
     }
 
-    if (this.provider === 'azure' && this.pushStream) {
-      try {
-        this.pushStream.write(chunk);
-      } catch (error) {
-        logger.error('Error writing audio data to Azure push stream', { error: error.message });
-      }
-      return;
-    }
-
-    if (this.provider === 'whisper') {
-      this._ingestWhisperAudio(Buffer.from(chunk));
-    }
+    this._ingestWhisperAudio(Buffer.from(chunk));
   }
 
   async _flushWhisperSegment({ final }) {

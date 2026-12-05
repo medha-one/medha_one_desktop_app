@@ -11,7 +11,8 @@ let cachedSecrets = null;
 function isPlaceholder(val) {
   const s = String(val || '').trim();
   if (!s) return true;
-  return /^(your[-_].*[-_]here|placeholder|changeme|example)$/i.test(s);
+  return /^(your[-_].*[-_]here|placeholder|changeme|example)$/i.test(s) ||
+    s.includes('your-project-ref');
 }
 
 function isGeminiFormatKey(val) {
@@ -95,6 +96,37 @@ function hasManagedLlmKey() {
   };
 }
 
+function getSupabaseConfig({ includeSecret = false } = {}) {
+  const secrets = getManagedSecrets();
+  const pick = (envName, secretField) => {
+    const e = String(process.env[envName] || '').trim();
+    if (!isPlaceholder(e)) return e;
+    const s = String(secrets[secretField] || '').trim();
+    return !isPlaceholder(s) ? s : '';
+  };
+
+  const url = pick('SUPABASE_URL', 'supabaseUrl').replace(/\/+$/, '');
+  const publishableKey =
+    pick('SUPABASE_PUBLISHABLE_KEY', 'supabasePublishableKey') ||
+    pick('SUPABASE_KEY', 'supabaseKey');
+  const jwksUrl = pick('SUPABASE_JWKS_URL', 'supabaseJwksUrl') || (url ? `${url}/auth/v1/.well-known/jwks.json` : '');
+  const webappUrl = pick('WEBAPP_URL', 'webappUrl') || 'https://medha-one.techycsr.dev';
+  const environment = String(process.env.ENVIRONMENT || process.env.NODE_ENV || secrets.environment || 'production').trim().toLowerCase();
+  const cfg = {
+    url,
+    publishableKey,
+    jwksUrl,
+    webappUrl,
+    environment,
+    configured: !!(url && publishableKey)
+  };
+  if (includeSecret) {
+    cfg.secretKey = pick('SUPABASE_SECRET_KEY', 'supabaseSecretKey');
+    cfg.databaseUrl = pick('DATABASE_URL', 'databaseUrl');
+  }
+  return cfg;
+}
+
 module.exports = {
   ENCRYPTED_PATH,
   APP_PEPPER,
@@ -103,6 +135,7 @@ module.exports = {
   getManagedKey,
   getManagedProvider,
   hasManagedLlmKey,
+  getSupabaseConfig,
   isPlaceholder,
   isGeminiFormatKey
 };

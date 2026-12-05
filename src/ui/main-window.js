@@ -49,6 +49,15 @@ class MainWindowUI {
 
             this.updateSkillIndicator();
             this.updateAllElementStates(); // Update all elements with current state
+
+            if (window.MedhaStealthUI) {
+                window.MedhaStealthUI.installStealthCursor();
+                window.MedhaStealthUI.enableStealthDrag(['.command-tab', '.drag-handle']);
+                window.MedhaStealthUI.enhanceStealthSelects(document, {
+                    onToggle: () => this.resizeWindowToContent(0)
+                });
+            }
+
             this.resizeWindowToContent();
 
             logger.info('Main window UI initialized', {
@@ -240,7 +249,7 @@ class MainWindowUI {
         }
     }
 
-    resizeWindowToContent() {
+    resizeWindowToContent(delayMs = 100) {
         // Wait for DOM to fully render
         setTimeout(() => {
             const commandTab = document.querySelector('.command-tab');
@@ -256,6 +265,12 @@ class MainWindowUI {
                     height = Math.max(height, Math.ceil(36 + popRect.height + 8));
                 }
 
+                // If any in-DOM stealth dropdown menu (e.g. coding language) is open, expand protected window height
+                document.querySelectorAll('.stealth-select.is-open .stealth-select-menu').forEach((menuEl) => {
+                    const menuRect = menuEl.getBoundingClientRect();
+                    height = Math.max(height, Math.ceil(menuRect.bottom + 8));
+                });
+
                 logger.debug('Resizing window to content', {
                     width,
                     height,
@@ -264,7 +279,7 @@ class MainWindowUI {
 
                 window.electronAPI.resizeWindow(width, height);
             }
-        }, 100);
+        }, delayMs);
     }
 
     setupElements() {
@@ -273,6 +288,9 @@ class MainWindowUI {
         this.settingsIndicator = document.getElementById('settingsIndicator'); // Optional
         this.micButton = document.getElementById('micButton');
         this.resumeButton = document.getElementById('resumeButton');
+        this.accountButton = document.getElementById('accountButton');
+        this.accountChipLabel = document.getElementById('accountChipLabel');
+        this._isAccountAuthenticated = false;
         this.chatButton = document.getElementById('chatButton');
         this.settingsButton = document.getElementById('settingsButton');
         this.minimizeBarBtn = document.getElementById('minimizeBarBtn');
@@ -318,6 +336,51 @@ class MainWindowUI {
                     if (res && res.status) applyResumeBadge(res.status);
                 } catch (e) {
                     logger.error('Toolbar resume upload failed', { error: e.message });
+                }
+            });
+        }
+
+        const applyAccountPill = (auth) => {
+            if (!this.accountButton || !this.accountChipLabel) return;
+            const user = auth && auth.authenticated ? auth.user : null;
+            this._isAccountAuthenticated = Boolean(user);
+            this.accountButton.classList.remove('is-connected', 'is-syncing');
+            if (user) {
+                const rawName = String(user.fullName || user.email || 'Account').trim();
+                const firstToken = rawName.includes('@') ? rawName.split('@')[0] : rawName.split(/\s+/)[0];
+                this.accountChipLabel.textContent = firstToken || 'Synced';
+                if (auth.realtimeConnected) {
+                    this.accountButton.classList.add('is-connected');
+                    this.accountButton.title = `${user.email || rawName} · Live Supabase Sync active · Click to open Web App`;
+                } else {
+                    this.accountButton.classList.add('is-syncing');
+                    this.accountButton.title = `${user.email || rawName} · Connecting Realtime sync… · Click to open Web App`;
+                }
+            } else {
+                this.accountChipLabel.textContent = 'Sign In';
+                this.accountButton.title = 'Click to sign in with Supabase & connect Web App';
+            }
+            setTimeout(() => this.resizeWindowToContent(), 50);
+        };
+
+        if (this.accountButton && window.electronAPI) {
+            if (window.electronAPI.getAccountDetails) {
+                window.electronAPI.getAccountDetails().then(applyAccountPill).catch(() => {});
+            } else if (window.electronAPI.authGetStatus) {
+                window.electronAPI.authGetStatus().then(applyAccountPill).catch(() => {});
+            }
+            if (window.electronAPI.onAuthStateChanged) {
+                window.electronAPI.onAuthStateChanged((auth) => applyAccountPill(auth));
+            }
+            if (window.electronAPI.onAccountDetailsUpdated) {
+                window.electronAPI.onAccountDetailsUpdated((details) => applyAccountPill(details));
+            }
+            this.accountButton.addEventListener('click', () => {
+                if (!this.isInteractive) return;
+                if (this._isAccountAuthenticated && window.electronAPI.openWebApp) {
+                    window.electronAPI.openWebApp();
+                } else if (window.electronAPI.showSettings) {
+                    window.electronAPI.showSettings({ openAuth: true });
                 }
             });
         }

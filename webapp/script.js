@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var REPO = 'TechyCSR/OpenCluely';
+  var REPO = 'TechyCSR/Medha-one';
   var el = function (id) { return document.getElementById(id); };
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -109,7 +109,7 @@
   /* ---------- GitHub total downloads (live, mirrors README badge) ---------- */
   var dlEl = el('dl-count-nav');
   var dlElMobile = el('dl-count-mobile');
-  fetch('https://img.shields.io/github/downloads/TechyCSR/OpenCluely/total.json')
+  fetch('https://img.shields.io/github/downloads/TechyCSR/Medha-one/total.json')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (d) {
       if (d && typeof d.value === 'string' && d.value.length) {
@@ -274,4 +274,582 @@
     .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
     .then(renderRelease)
     .catch(showDownloadError);
+
+  /* ── Supabase Auth (Web App: public publishable key only) ── */
+  var SUPABASE_URL = 'https://orjajmwdyzmqatphowxg.supabase.co';
+  var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_QAzFabemdRHCW2NM6Xgc7Q_HxBi5aNZ';
+  var AUTH_STORAGE_KEY = 'medha_one_supabase_session';
+  var PKCE_STORAGE_KEY = 'medha_one_pkce_verifier';
+
+  var navAuthBtn = el('nav-auth-btn');
+  var navAuthLabel = el('nav-auth-label');
+  var mobileAuthLink = el('mobile-auth-link');
+  var authBackdrop = el('auth-backdrop');
+  var authCloseBtn = el('auth-close-btn');
+  var webAuthSigned = el('web-auth-signed');
+  var webAuthForm = el('web-auth-form');
+  var webAuthAvatar = el('web-auth-avatar');
+  var webAuthName = el('web-auth-name');
+  var webAuthEmail = el('web-auth-email');
+  var webAuthBadge = el('web-auth-badge');
+  var webSyncSummary = el('web-sync-summary');
+  var webAccFullname = el('web-acc-fullname');
+  var webAccRole = el('web-acc-role');
+  var webAccLevel = el('web-acc-level');
+  var webAccCompanies = el('web-acc-companies');
+  var webAccSave = el('web-acc-save');
+  var webAuthSignout = el('web-auth-signout');
+  var realtimeWs = null;
+  var realtimeHb = null;
+  var realtimeTopic = null;
+  var realtimeRef = 0;
+  var activePublicUserId = null;
+  var webAuthGoogle = el('web-auth-google');
+  var webTabLogin = el('web-tab-login');
+  var webTabSignup = el('web-tab-signup');
+  var webNameWrap = el('web-name-wrap');
+  var webAuthFullname = el('web-auth-fullname');
+  var webAuthEmailIn = el('web-auth-email-in');
+  var webAuthPassword = el('web-auth-password');
+  var webOtpWrap = el('web-otp-wrap');
+  var webAuthOtp = el('web-auth-otp');
+  var webAuthVerify = el('web-auth-verify');
+  var webAuthResend = el('web-auth-resend');
+  var webAuthSubmit = el('web-auth-submit');
+  var webAuthMsg = el('web-auth-msg');
+
+  var webAuthMode = 'login';
+  var pendingEmail = '';
+
+  function showWebAuthMsg(text, kind) {
+    if (!webAuthMsg) return;
+    if (!text) {
+      webAuthMsg.className = 'web-auth-msg hidden';
+      webAuthMsg.textContent = '';
+      return;
+    }
+    webAuthMsg.className = 'web-auth-msg' + (kind ? ' ' + kind : '');
+    webAuthMsg.textContent = text;
+  }
+
+  function setWebAuthMode(mode) {
+    webAuthMode = mode;
+    if (webTabLogin) webTabLogin.classList.toggle('active', mode === 'login');
+    if (webTabSignup) webTabSignup.classList.toggle('active', mode === 'signup');
+    if (webNameWrap) webNameWrap.classList.toggle('hidden', mode !== 'signup');
+    if (webOtpWrap) webOtpWrap.classList.toggle('hidden', mode !== 'otp');
+    if (webAuthSubmit) {
+      webAuthSubmit.classList.toggle('hidden', mode === 'otp');
+      webAuthSubmit.textContent = mode === 'signup' ? 'Create Account' : 'Log In';
+    }
+    if (webAuthPassword) {
+      webAuthPassword.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+    }
+  }
+
+  function getStoredSession() {
+    try {
+      return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveStoredSession(session) {
+    try {
+      if (session && session.access_token) {
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function sbHeaders(accessToken) {
+    return {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: 'Bearer ' + (accessToken || SUPABASE_PUBLISHABLE_KEY),
+      'Content-Type': 'application/json',
+    };
+  }
+
+  async function sbFetch(path, opts) {
+    var o = opts || {};
+    var res = await fetch(SUPABASE_URL + path, {
+      method: o.method || 'GET',
+      headers: sbHeaders(o.accessToken),
+      body: o.body ? JSON.stringify(o.body) : undefined,
+    });
+    var text = await res.text();
+    var json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!res.ok) {
+      var msg = (json && (json.error_description || json.msg || json.message || json.error)) || ('HTTP ' + res.status);
+      throw new Error(msg);
+    }
+    return json;
+  }
+
+  async function syncPublicUserWeb(session) {
+    if (!session || !session.access_token || !session.user) return;
+    var u = session.user;
+    var meta = u.user_metadata || {};
+    var payload = {
+      id: u.id,
+      email: u.email,
+      full_name: meta.full_name || meta.name || (u.email ? u.email.split('@')[0] : 'Medha User'),
+      is_active: true,
+      is_verified: Boolean(u.email_confirmed_at || u.confirmed_at)
+    };
+    try {
+      await fetch(SUPABASE_URL + '/rest/v1/users?on_conflict=id', {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: 'Bearer ' + session.access_token,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch (_) {}
+  }
+
+  async function loadWebSyncSummary(session) {
+    if (!webSyncSummary) return;
+    if (!session || !session.access_token || !session.user) {
+      webSyncSummary.classList.add('hidden');
+      webSyncSummary.innerHTML = '';
+      return;
+    }
+    var email = session.user.email || '';
+    var uid = session.user.id;
+    try {
+      var headers = {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: 'Bearer ' + session.access_token,
+        Accept: 'application/json',
+      };
+      // Resolve shared public.users row by email first so desktop & web share one ID
+      if (email) {
+        var uRes = await fetch(SUPABASE_URL + '/rest/v1/users?email=eq.' + encodeURIComponent(email.toLowerCase()) + '&select=id,full_name,plan_type,is_verified&limit=1', { headers: headers }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+        if (Array.isArray(uRes) && uRes[0]) {
+          uid = uRes[0].id;
+          if (uRes[0].full_name && webAuthName) webAuthName.textContent = uRes[0].full_name;
+          if (uRes[0].full_name && webAccFullname && document.activeElement !== webAccFullname) {
+            webAccFullname.value = uRes[0].full_name;
+          }
+        }
+      }
+      activePublicUserId = uid;
+      connectWebRealtime(session, uid);
+
+      var results = await Promise.all([
+        fetch(SUPABASE_URL + '/rest/v1/profiles?user_id=eq.' + encodeURIComponent(uid) + '&select=*&limit=1', { headers: headers }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }),
+        fetch(SUPABASE_URL + '/rest/v1/resumes?user_id=eq.' + encodeURIComponent(uid) + '&select=name,status,updated_at&order=updated_at.desc&limit=1', { headers: headers }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }),
+        fetch(SUPABASE_URL + '/rest/v1/question_analyses?user_id=eq.' + encodeURIComponent(uid) + '&select=id,topic,created_at&order=created_at.desc&limit=50', { headers: headers }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }),
+        fetch(SUPABASE_URL + '/rest/v1/interview_sessions?user_id=eq.' + encodeURIComponent(uid) + '&select=id,title,track&order=created_at.desc&limit=50', { headers: headers }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })
+      ]);
+      var profile = Array.isArray(results[0]) ? results[0][0] : null;
+      var resume = Array.isArray(results[1]) ? results[1][0] : null;
+      var questions = Array.isArray(results[2]) ? results[2] : [];
+      var sessions = Array.isArray(results[3]) ? results[3] : [];
+
+      if (profile) {
+        if (webAccRole && document.activeElement !== webAccRole) webAccRole.value = profile.target_role || 'Software Engineer';
+        if (webAccLevel && document.activeElement !== webAccLevel && profile.experience_level) webAccLevel.value = profile.experience_level;
+        if (webAccCompanies && document.activeElement !== webAccCompanies) webAccCompanies.value = profile.target_companies || '';
+      }
+
+      var rows = [];
+      if (profile) {
+        var langs = Array.isArray(profile.preferred_languages) ? profile.preferred_languages.join(', ') : '';
+        if (langs) rows.push('<div class="web-sync-row"><span>Languages</span><strong>' + langs + '</strong></div>');
+      }
+      rows.push('<div class="web-sync-row"><span>Synced Resume</span><strong>' + (resume ? (resume.name + ' (' + (resume.status || 'Synced') + ')') : 'None uploaded') + '</strong></div>');
+      rows.push('<div class="web-sync-row"><span>Synced Questions / Sessions</span><strong>' + questions.length + ' Qs · ' + sessions.length + ' Sessions</strong></div>');
+      rows.push('<div class="web-sync-row"><span>Last Updated</span><strong>' + new Date().toLocaleTimeString() + '</strong></div>');
+
+      webSyncSummary.innerHTML = rows.join('');
+      webSyncSummary.classList.remove('hidden');
+    } catch (_) {
+      webSyncSummary.classList.add('hidden');
+    }
+  }
+
+  function disconnectWebRealtime() {
+    if (realtimeHb) { clearInterval(realtimeHb); realtimeHb = null; }
+    if (realtimeWs) {
+      try { realtimeWs.close(); } catch (_) {}
+      realtimeWs = null;
+    }
+    realtimeTopic = null;
+  }
+
+  function broadcastWebRealtimeSync(reason) {
+    if (!realtimeWs || realtimeWs.readyState !== 1 || !realtimeTopic) return;
+    try {
+      realtimeWs.send(JSON.stringify({
+        topic: realtimeTopic,
+        event: 'broadcast',
+        payload: {
+          type: 'broadcast',
+          event: 'account-sync',
+          payload: { source: 'web', reason: reason || 'sync', userId: activePublicUserId, timestamp: new Date().toISOString() }
+        },
+        ref: String(++realtimeRef)
+      }));
+    } catch (_) {}
+  }
+
+  function connectWebRealtime(session, uid) {
+    if (!session || !session.access_token || !uid || typeof WebSocket === 'undefined') return;
+    var topic = 'realtime:medha-user:' + uid;
+    if (realtimeWs && realtimeTopic === topic && realtimeWs.readyState <= 1) return;
+    disconnectWebRealtime();
+    realtimeTopic = topic;
+
+    try {
+      var wsUrl = SUPABASE_URL.replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(SUPABASE_PUBLISHABLE_KEY) + '&vsn=1.0.0';
+      var ws = new WebSocket(wsUrl);
+      realtimeWs = ws;
+
+      ws.addEventListener('open', function () {
+        ws.send(JSON.stringify({
+          topic: topic,
+          event: 'phx_join',
+          payload: {
+            config: { broadcast: { self: false, ack: false }, presence: { key: 'web' } },
+            access_token: session.access_token
+          },
+          ref: String(++realtimeRef)
+        }));
+        if (webAuthBadge) webAuthBadge.textContent = '● Real-Time Sync Active';
+        if (realtimeHb) clearInterval(realtimeHb);
+        realtimeHb = setInterval(function () {
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++realtimeRef) }));
+          }
+        }, 25000);
+      });
+
+      ws.addEventListener('message', function (ev) {
+        try {
+          var msg = JSON.parse(ev.data);
+          if (msg.event === 'broadcast' && msg.payload && msg.payload.event === 'account-sync') {
+            var latest = getStoredSession();
+            if (latest && latest.access_token) loadWebSyncSummary(latest);
+          }
+        } catch (_) {}
+      });
+
+      ws.addEventListener('close', function () {
+        if (realtimeHb) { clearInterval(realtimeHb); realtimeHb = null; }
+        if (realtimeWs === ws) realtimeWs = null;
+      });
+    } catch (_) {}
+  }
+
+  function renderWebSession(session) {
+    var user = session && session.user;
+    if (navAuthLabel) {
+      if (user) {
+        var name = (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || user.email || 'Account';
+        navAuthLabel.textContent = name.split(' ')[0];
+      } else {
+        navAuthLabel.textContent = 'Log In';
+      }
+    }
+    if (mobileAuthLink) {
+      mobileAuthLink.textContent = user ? ('Account (' + (user.email || 'Signed in') + ')') : 'Log In / Sign Up';
+    }
+    if (webAuthSigned) webAuthSigned.classList.toggle('hidden', !user);
+    if (webAuthForm) webAuthForm.classList.toggle('hidden', !!user);
+    if (user) {
+      var fullName = (user.user_metadata && (user.user_metadata.full_name || user.user_metadata.name)) || (user.email ? user.email.split('@')[0] : 'Account');
+      if (webAuthName) webAuthName.textContent = fullName;
+      if (webAuthEmail) webAuthEmail.textContent = user.email || '';
+      if (webAuthAvatar) webAuthAvatar.textContent = (fullName[0] || 'M').toUpperCase();
+      if (webAccFullname && document.activeElement !== webAccFullname) webAccFullname.value = fullName;
+      loadWebSyncSummary(session);
+    } else {
+      disconnectWebRealtime();
+      if (webSyncSummary) {
+        webSyncSummary.classList.add('hidden');
+        webSyncSummary.innerHTML = '';
+      }
+    }
+  }
+
+  function openAuthModal() {
+    if (!authBackdrop) return;
+    showWebAuthMsg('', '');
+    authBackdrop.hidden = false;
+  }
+
+  function closeAuthModal() {
+    if (!authBackdrop) return;
+    authBackdrop.hidden = true;
+  }
+
+  if (navAuthBtn) navAuthBtn.addEventListener('click', openAuthModal);
+  if (mobileAuthLink) {
+    mobileAuthLink.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (mobileMenu && !mobileMenu.hidden && menuBtn) menuBtn.click();
+      openAuthModal();
+    });
+  }
+  if (authCloseBtn) authCloseBtn.addEventListener('click', closeAuthModal);
+  if (authBackdrop) {
+    authBackdrop.addEventListener('click', function (e) {
+      if (e.target === authBackdrop) closeAuthModal();
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && authBackdrop && !authBackdrop.hidden) closeAuthModal();
+  });
+
+  if (webTabLogin) webTabLogin.addEventListener('click', function () { setWebAuthMode('login'); showWebAuthMsg('', ''); });
+  if (webTabSignup) webTabSignup.addEventListener('click', function () { setWebAuthMode('signup'); showWebAuthMsg('', ''); });
+
+  async function base64UrlSha256(verifier) {
+    var data = new TextEncoder().encode(verifier);
+    var digest = await crypto.subtle.digest('SHA-256', data);
+    var bytes = new Uint8Array(digest);
+    var str = '';
+    for (var i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function randomVerifier() {
+    var arr = new Uint8Array(32);
+    crypto.getRandomValues(arr);
+    var str = '';
+    for (var i = 0; i < arr.length; i++) str += String.fromCharCode(arr[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  if (webAuthGoogle) {
+    webAuthGoogle.addEventListener('click', async function () {
+      try {
+        var redirectTo = window.location.origin + window.location.pathname;
+        var url = SUPABASE_URL + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(redirectTo);
+        if (window.crypto && window.crypto.subtle) {
+          var verifier = randomVerifier();
+          sessionStorage.setItem(PKCE_STORAGE_KEY, verifier);
+          var challenge = await base64UrlSha256(verifier);
+          url += '&code_challenge=' + encodeURIComponent(challenge) + '&code_challenge_method=s256';
+        }
+        window.location.href = url;
+      } catch (err) {
+        showWebAuthMsg(err.message || 'Unable to start Google sign-in.', 'err');
+      }
+    });
+  }
+
+  if (webAuthSubmit) {
+    webAuthSubmit.addEventListener('click', async function () {
+      var email = (webAuthEmailIn && webAuthEmailIn.value || '').trim();
+      var password = (webAuthPassword && webAuthPassword.value) || '';
+      var fullName = (webAuthFullname && webAuthFullname.value || '').trim();
+      if (!email || !password) {
+        showWebAuthMsg('Please enter your email and password.', 'err');
+        return;
+      }
+      webAuthSubmit.disabled = true;
+      showWebAuthMsg(webAuthMode === 'signup' ? 'Creating account…' : 'Signing in…', '');
+      try {
+        var data;
+        if (webAuthMode === 'signup') {
+          data = await sbFetch('/auth/v1/signup', {
+            method: 'POST',
+            body: { email: email, password: password, data: { full_name: fullName || email.split('@')[0] } },
+          });
+          if (!data || !data.access_token) {
+            pendingEmail = email;
+            setWebAuthMode('otp');
+            showWebAuthMsg('Check your email for the verification code.', 'ok');
+            return;
+          }
+        } else {
+          data = await sbFetch('/auth/v1/token?grant_type=password', {
+            method: 'POST',
+            body: { email: email, password: password },
+          });
+        }
+        saveStoredSession(data);
+        renderWebSession(data);
+        syncPublicUserWeb(data);
+        showWebAuthMsg('Signed in successfully!', 'ok');
+        setTimeout(closeAuthModal, 600);
+      } catch (err) {
+        showWebAuthMsg(err.message || 'Authentication failed.', 'err');
+      } finally {
+        webAuthSubmit.disabled = false;
+      }
+    });
+  }
+
+  if (webAuthVerify) {
+    webAuthVerify.addEventListener('click', async function () {
+      var email = pendingEmail || (webAuthEmailIn && webAuthEmailIn.value || '').trim();
+      var token = (webAuthOtp && webAuthOtp.value || '').trim();
+      if (!email || !token) {
+        showWebAuthMsg('Enter your verification code.', 'err');
+        return;
+      }
+      webAuthVerify.disabled = true;
+      try {
+        var data = await sbFetch('/auth/v1/verify', {
+          method: 'POST',
+          body: { type: 'signup', email: email, token: token },
+        });
+        saveStoredSession(data);
+        renderWebSession(data);
+        syncPublicUserWeb(data);
+        showWebAuthMsg('Email verified! Signed in.', 'ok');
+        setTimeout(closeAuthModal, 600);
+      } catch (err) {
+        showWebAuthMsg(err.message || 'Verification failed.', 'err');
+      } finally {
+        webAuthVerify.disabled = false;
+      }
+    });
+  }
+
+  if (webAuthResend) {
+    webAuthResend.addEventListener('click', async function () {
+      var email = pendingEmail || (webAuthEmailIn && webAuthEmailIn.value || '').trim();
+      if (!email) return;
+      try {
+        await sbFetch('/auth/v1/resend', { method: 'POST', body: { type: 'signup', email: email } });
+        showWebAuthMsg('Verification email resent.', 'ok');
+      } catch (err) {
+        showWebAuthMsg(err.message || 'Failed to resend.', 'err');
+      }
+    });
+  }
+
+  if (webAccSave) {
+    webAccSave.addEventListener('click', async function () {
+      var s = getStoredSession();
+      if (!s || !s.access_token || !s.user) return;
+      var fullName = (webAccFullname && webAccFullname.value || '').trim();
+      var targetRole = (webAccRole && webAccRole.value || '').trim() || 'Software Engineer';
+      var expLevel = (webAccLevel && webAccLevel.value) || 'Mid-Level';
+      var targetCompanies = (webAccCompanies && webAccCompanies.value || '').trim();
+      var uid = activePublicUserId || s.user.id;
+      var nowIso = new Date().toISOString();
+
+      webAccSave.disabled = true;
+      showWebAuthMsg('Saving & syncing account details…', '');
+      try {
+        if (fullName) {
+          var updatedUser = await sbFetch('/auth/v1/user', {
+            method: 'PUT',
+            accessToken: s.access_token,
+            body: { data: { full_name: fullName } }
+          });
+          if (updatedUser) {
+            s.user = updatedUser;
+            saveStoredSession(s);
+          }
+          await fetch(SUPABASE_URL + '/rest/v1/users?id=eq.' + encodeURIComponent(uid), {
+            method: 'PATCH',
+            headers: sbHeaders(s.access_token),
+            body: JSON.stringify({ full_name: fullName, updated_at: nowIso })
+          });
+        }
+        await fetch(SUPABASE_URL + '/rest/v1/profiles?user_id=eq.' + encodeURIComponent(uid), {
+          method: 'PATCH',
+          headers: sbHeaders(s.access_token),
+          body: JSON.stringify({
+            target_role: targetRole,
+            experience_level: expLevel,
+            target_companies: targetCompanies,
+            updated_at: nowIso
+          })
+        });
+        renderWebSession(s);
+        broadcastWebRealtimeSync('web-account-updated');
+        showWebAuthMsg('Saved & synced to Desktop in real time!', 'ok');
+      } catch (err) {
+        showWebAuthMsg(err.message || 'Could not update account details.', 'err');
+      } finally {
+        webAccSave.disabled = false;
+      }
+    });
+  }
+
+  if (webAuthSignout) {
+    webAuthSignout.addEventListener('click', async function () {
+      var s = getStoredSession();
+      if (s && s.access_token) {
+        try { await sbFetch('/auth/v1/logout', { method: 'POST', accessToken: s.access_token }); } catch (_) {}
+      }
+      saveStoredSession(null);
+      setWebAuthMode('login');
+      renderWebSession(null);
+      showWebAuthMsg('Signed out.', 'ok');
+    });
+  }
+
+  // Handle OAuth redirect callback (?code=... or #access_token=...) and desktop handoff (#desktop_auth=1&access_token=...)
+  (async function initWebAuth() {
+    var openedFromDesktop = false;
+    try {
+      var urlParams = new URLSearchParams(window.location.search);
+      var hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+      var code = urlParams.get('code');
+      var verifier = sessionStorage.getItem(PKCE_STORAGE_KEY);
+      if (code && verifier) {
+        sessionStorage.removeItem(PKCE_STORAGE_KEY);
+        var session = await sbFetch('/auth/v1/token?grant_type=pkce', {
+          method: 'POST',
+          body: { auth_code: code, code_verifier: verifier },
+        });
+        saveStoredSession(session);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (hashParams.get('access_token')) {
+        openedFromDesktop = hashParams.get('desktop_auth') === '1';
+        var accessToken = hashParams.get('access_token');
+        var refreshToken = hashParams.get('refresh_token') || '';
+        var user = await sbFetch('/auth/v1/user', { accessToken: accessToken });
+        saveStoredSession({ access_token: accessToken, refresh_token: refreshToken, user: user });
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    } catch (_) {}
+
+    var stored = getStoredSession();
+    if (stored && stored.access_token) {
+      try {
+        var user = await sbFetch('/auth/v1/user', { accessToken: stored.access_token });
+        stored.user = user;
+        saveStoredSession(stored);
+        syncPublicUserWeb(stored);
+      } catch (_) {
+        if (stored.refresh_token) {
+          try {
+            stored = await sbFetch('/auth/v1/token?grant_type=refresh_token', {
+              method: 'POST',
+              body: { refresh_token: stored.refresh_token },
+            });
+            saveStoredSession(stored);
+          } catch (__) {
+            stored = null;
+            saveStoredSession(null);
+          }
+        } else {
+          stored = null;
+          saveStoredSession(null);
+        }
+      }
+    }
+    renderWebSession(stored);
+    if (openedFromDesktop && stored && stored.user) {
+      openAuthModal();
+      showWebAuthMsg('Connected from Medha-one Desktop!', 'ok');
+    }
+  })();
 })();

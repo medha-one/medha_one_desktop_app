@@ -524,10 +524,23 @@ class WindowManager {
           }
         });
 
-        // When resized (by user or programmatically), keep bound windows aligned at top
+        // When resized (by user or programmatically for popovers/dropdowns), align bound llmResponse below main without resetting user's dragged main position
         window.on('resize', () => {
-          if (this.bindWindows) {
-            this.positionBoundWindows();
+          if (!this.bindWindows || this._isMovingBound) return;
+          const llmWindow = this.windows.get('llmResponse');
+          if (!llmWindow || llmWindow.isDestroyed()) return;
+          try {
+            this._isMovingBound = true;
+            const [mainX, mainY] = window.getPosition();
+            const [mainW, mainH] = window.getSize();
+            const [llmW] = llmWindow.getSize();
+            const alignedX = Math.round(mainX + (mainW - llmW) / 2);
+            const alignedY = mainY + mainH + this.windowGap;
+            llmWindow.setPosition(alignedX, alignedY);
+          } catch (_) {
+            // ignore
+          } finally {
+            this._isMovingBound = false;
           }
         });
 
@@ -857,6 +870,10 @@ class WindowManager {
 
   showOnCurrentDesktop(win) {
     if (!win || win.isDestroyed()) return;
+
+    try {
+      win.setContentProtection(true);
+    } catch (_) { /* ignore unsupported platform */ }
 
     const llmWin = this.windows.get('llmResponse');
     const isLLM = llmWin && !llmWin.isDestroyed() && win.id === llmWin.id;

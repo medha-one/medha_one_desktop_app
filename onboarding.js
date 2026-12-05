@@ -2,18 +2,24 @@
 /**
  * Onboarding wizard controller.
  *
- * Drives the 5-step flow rendered in onboarding.html and persists
- * everything via the electronAPI bridge exposed by preload.js:
+ * Drives the streamlined first-run & account flow rendered in onboarding.html
+ * and persists settings via the electronAPI bridge exposed by preload.js:
  *
  *   1. Welcome
- *   2. Gemini API key entry + live connection test
- *   3. Speech provider choice (Whisper / Azure / Skip)
- *   4. Whisper detect + (optional) install — only shown when whisper
- *   5. Star-the-repo prompt + summary
+ *   2. Supabase Account Sign In / Sign Up / Continue with Google
+ *   3. Optional API key entry (skipped automatically when backend AI is configured)
+ *   4. Ready summary (with built-in faster-whisper small.en speech recognition)
  */
 
 (function () {
   'use strict';
+
+  if (window.MedhaStealthUI) {
+    window.MedhaStealthUI.installStealthCursor();
+    window.MedhaStealthUI.enableStealthDrag(['.header']);
+    window.MedhaStealthUI.enhanceStealthSelects(document);
+    window.MedhaStealthUI.enhanceStealthDatalists(document);
+  }
 
   // ── DOM refs ──────────────────────────────────────────────────────
   const $ = (sel) => document.querySelector(sel);
@@ -61,6 +67,14 @@
   // ── State ─────────────────────────────────────────────────────────
   const state = {
     step: 0,
+    authConfigured: false,
+    authAuthenticated: false,
+    authUser: null,
+    authProfile: null,
+    realtimeConnected: false,
+    authMode: 'login', // 'login' | 'signup' | 'otp'
+    authPendingEmail: '',
+    speechConfigured: false,
     llmProvider: 'openrouter', // 'openrouter' | 'gemini'
     openrouterKey: '',
     openrouterModel: 'auto',
@@ -69,16 +83,7 @@
     geminiConfigured: false, // a key already exists in .env from a prior run
     managedAiReady: false,
     llmConfigured: false,
-    speechProvider: null, // 'whisper' | 'azure' | 'skip'
-    azureKey: '',
-    azureRegion: '',
-    whisperCmd: null,
     whisperModel: 'small.en',
-    whisperDetected: false,
-    skippingWhisper: false,
-    modelDownloadChoice: null, // 'now' | 'later'
-    modelDownloading: false,
-    modelDownloaded: false,
     finished: false,
   };
 
@@ -110,16 +115,12 @@
     }
     refreshStepper();
     backBtn.style.visibility = state.step === 0 ? 'hidden' : 'visible';
-    // Reset next button state unless we're actively downloading a model
-    if (name !== 'model-download' || !state.modelDownloading) {
-      nextBtn.disabled = false;
-      nextBtn.classList.remove('success');
-      nextBtn.classList.add('primary');
-    }
+    nextBtn.disabled = name === 'auth' && state.authConfigured && !state.authAuthenticated;
+    nextBtn.classList.remove('success');
+    nextBtn.classList.add('primary');
     // The primary action label changes by step
     if (name === 'welcome') nextBtn.innerHTML = 'Get started <i class="fas fa-arrow-right"></i>';
     else if (name === 'finish') nextBtn.innerHTML = 'Finish <i class="fas fa-check"></i>';
-    else if (name === 'whisper') nextBtn.innerHTML = 'Continue <i class="fas fa-arrow-right"></i>';
     else nextBtn.innerHTML = 'Continue <i class="fas fa-arrow-right"></i>';
   }
 
@@ -137,15 +138,15 @@
     return active ? active.dataset.screen : 'welcome';
   }
 
-  // Order depends on choices — omit 'apikey' whenever backend AI is pre-configured
+  // Inbuilt speech recognition runs locally out of the box; only include 'apikey' if backend AI isn't configured.
   function computeScreenOrder() {
     const out = ['welcome'];
+    if (state.authConfigured) {
+      out.push('auth');
+    }
     if (!state.managedAiReady && !state.llmConfigured && !state.openrouterConfigured && !state.geminiConfigured) {
       out.push('apikey');
     }
-    out.push('speech');
-    if (state.speechProvider === 'whisper') out.push('whisper');
-    if (state.speechProvider === 'whisper') out.push('model-download');
     out.push('finish');
     return out;
   }
@@ -161,21 +162,13 @@
     switch (name) {
       case 'welcome':
         return true;
+      case 'auth':
+        return !state.authConfigured || state.authAuthenticated;
       case 'apikey':
         if (state.llmProvider === 'openrouter') {
           return !!state.openrouterKey.trim() || state.openrouterConfigured;
         }
         return !!state.geminiKey.trim() || state.geminiConfigured;
-      case 'speech':
-        if (state.speechProvider === 'azure') {
-          return !!state.azureKey.trim() && !!state.azureRegion.trim();
-        }
-        return !!state.speechProvider;
-      case 'whisper':
-        // Allow advancing whether whisper is detected OR user skipped
-        return state.whisperDetected || state.skippingWhisper;
-      case 'model-download':
-        return !!state.modelDownloadChoice && !state.modelDownloading;
       case 'finish':
         return true;
       default:
@@ -324,261 +317,32 @@
     });
   }
 
-  // ── Wire up: Speech choices ───────────────────────────────────────
-  $$('#speechChoices .choice-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      const value = card.dataset.value;
-      state.speechProvider = value;
-      $$('#speechChoices .choice-card').forEach((c) => c.classList.remove('selected'));
-      card.classList.add('selected');
-      const azurePanel = $('#azurePanel');
-      azurePanel.style.display = value === 'azure' ? 'block' : 'none';
-      if (value !== 'azure') {
-        state.azureKey = '';
-        state.azureRegion = '';
-      }
-    });
-  });
-
-  $('#azureKey').addEventListener('input', (e) => { state.azureKey = e.target.value.trim(); });
-  $('#azureRegion').addEventListener('input', (e) => { state.azureRegion = e.target.value.trim(); });
-
-  // ── Wire up: Whisper screen ───────────────────────────────────────
-  const installLog = $('#installLog');
-  const detectCmd = $('#detectCmd');
-  const detectStatus = $('#detectStatus');
-  const installList = $('#installList');
-  const installCardTitle = $('#installCardTitle');
-
-  function appendLog(line) {
-    installLog.textContent += (installLog.textContent ? '\n' : '') + line;
-    installLog.scrollTop = installLog.scrollHeight;
-  }
-
-  function setDetectStatus(state_, text) {
-    detectStatus.className = `status-pill ${state_}`;
-    const icon = detectStatus.querySelector('i');
-    if (state_ === 'success') icon.className = 'fas fa-check-circle';
-    else if (state_ === 'error') icon.className = 'fas fa-circle-xmark';
-    else if (state_ === 'idle') icon.className = 'fas fa-circle-info';
-    else icon.className = 'fas fa-circle-notch fa-spin';
-    detectStatus.querySelector('.text').textContent = text;
-  }
-
-  async function runWhisperDetect() {
-    detectCmd.textContent = 'scanning…';
-    setDetectStatus('testing', 'Probing');
-    try {
-      const r = await window.electronAPI.detectWhisper();
-      if (r.found) {
-        state.whisperDetected = true;
-        state.whisperCmd = r.command;
-        detectCmd.textContent = r.command;
-        setDetectStatus('success', `Found v${r.version || '?'}`);
-        appendLog(`✓ Detected Whisper CLI: ${r.command}`);
-      } else {
-        detectCmd.textContent = 'not found';
-        setDetectStatus('error', 'Not installed');
-        appendLog('✗ No Whisper CLI detected on PATH or in known venvs');
-      }
-    } catch (e) {
-      setDetectStatus('error', 'Probe failed');
-      appendLog(`! Detection error: ${e.message || e}`);
-    }
-  }
-
-  async function runWhisperInstall() {
-    const btn = document.getElementById('installWhisperBtn');
-    installLog.textContent = '';
-    setDetectStatus('testing', 'Installing');
-    appendLog('Starting install…');
-
-    // Lock the button while installing so the user can't double-click
-    // and spawn parallel installs. Change the label to "Installing…"
-    // with a spinner so they see real progress.
-    if (btn) {
-      btn.disabled = true;
-      btn.dataset.originalHtml = btn.dataset.originalHtml || btn.innerHTML;
-      btn.innerHTML = '<span class="spinner"></span> Installing…';
-    }
-
-    // Subscribe to streamed progress lines from the main process.
-    // `installWhisper()` only returns once install completes; live
-    // output comes through `onInstallProgress` events.
-    let progressHandler = null;
-    if (window.electronAPI && window.electronAPI.onInstallProgress) {
-      progressHandler = (line) => appendLog(line);
-      window.electronAPI.onInstallProgress(progressHandler);
-    }
-
-    try {
-      const r = await window.electronAPI.installWhisper();
-      if (r.ok) {
-        state.whisperDetected = true;
-        state.whisperCmd = r.command;
-        detectCmd.textContent = r.command;
-        setDetectStatus('success', 'Installed');
-        appendLog(`\n✓ ${r.message}`);
-        if (btn) {
-          // Keep button disabled — install is done. Show a checkmark
-          // so the user sees the final state at a glance.
-          btn.innerHTML = '<i class="fas fa-check-circle"></i> Installed';
-          btn.classList.remove('primary');
-          btn.classList.add('success');
-        }
-      } else {
-        setDetectStatus('error', 'Install failed');
-        appendLog(`\n✗ ${r.message}`);
-        // Restore the button so the user can retry.
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = btn.dataset.originalHtml || '<i class="fas fa-download"></i> Install Whisper now';
-        }
-      }
-    } catch (e) {
-      setDetectStatus('error', 'Install error');
-      appendLog(`\n! ${e.message || e}`);
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = btn.dataset.originalHtml || '<i class="fas fa-download"></i> Install Whisper now';
-      }
-    } finally {
-      if (progressHandler && window.electronAPI.removeAllListeners) {
-        try { window.electronAPI.removeAllListeners('install-progress'); } catch (_) { /* ignore */ }
-      }
-    }
-  }
-
-  // Whisper screen logic
-  let whisperInitialized = false;
-  function enterWhisperScreen() {
-    if (whisperInitialized) return;
-    whisperInitialized = true;
-    const hints = {
-      win32: {
-        title: "We'll create a project-local venv and install faster-whisper + SoundDevice",
-        steps: [
-          'Python 3.10+ must be on PATH (download from python.org if missing).',
-          'A new <code>.venv-whisper\\</code> folder will be created in the app data directory.',
-          '<code>faster-whisper</code>, <code>sounddevice</code> (PortAudio), and resume parsers install via pip.',
-          'Next step downloads the quantized <code>small.en</code> model (244M params).',
-        ],
-      },
-      darwin: {
-        title: "We'll create a project-local venv and install faster-whisper + SoundDevice",
-        steps: [
-          'Uses your existing Python 3 (install via Homebrew if missing).',
-          'A new <code>.venv-whisper/</code> folder is created in the app data directory.',
-          '<code>faster-whisper</code>, <code>sounddevice</code>, and resume parsers install into that venv.',
-          'Next step downloads the quantized <code>small.en</code> model (244M params).',
-        ],
-      },
-      other: {
-        title: "We'll create a project-local venv and install faster-whisper + SoundDevice",
-        steps: [
-          'Uses your system Python 3 (needs <code>python3-venv</code> on Debian/Ubuntu).',
-          'A new <code>.venv-whisper/</code> folder is created in the app data directory.',
-          '<code>faster-whisper</code>, <code>sounddevice</code>, and resume parsers install into that venv.',
-          'Next step downloads the quantized <code>small.en</code> model (244M params).',
-        ],
-      },
-    };
-    const plat = navigator.platform.toLowerCase().includes('win')
-      ? 'win32'
-      : navigator.platform.toLowerCase().includes('mac')
-        ? 'darwin'
-        : 'other';
-    const h = hints[plat];
-    installCardTitle.textContent = h.title;
-    installList.innerHTML = h.steps.map((s) => `<li>${s}</li>`).join('');
-    runWhisperDetect();
-  }
-
-  // ── Wire up: Model Download screen ───────────────────────────────
-  const modelDownloadLog = $('#modelDownloadLog');
-  const modelDownloadChoices = $('#modelDownloadChoices');
-
-  function appendModelLog(line) {
-    modelDownloadLog.textContent += (modelDownloadLog.textContent ? '\n' : '') + line;
-    modelDownloadLog.scrollTop = modelDownloadLog.scrollHeight;
-  }
-
-  let modelDownloadInitialized = false;
-  function enterModelDownloadScreen() {
-    if (!modelDownloadInitialized) {
-      modelDownloadInitialized = true;
-
-      // Set up choice card click handlers once
-      $$('#modelDownloadChoices .choice-card').forEach((card) => {
-        card.addEventListener('click', () => {
-          const value = card.dataset.value;
-          state.modelDownloadChoice = value;
-          $$('#modelDownloadChoices .choice-card').forEach((c) => c.classList.remove('selected'));
-          card.classList.add('selected');
-          
-          if (value === 'now') {
-            // Start downloading the model immediately
-            startModelDownload();
-          } else {
-            nextBtn.disabled = false;
-          }
-        });
-      });
-    }
-
-    // Restore selection state when navigating back
-    $$('#modelDownloadChoices .choice-card').forEach((card) => {
-      card.classList.toggle('selected', card.dataset.value === state.modelDownloadChoice);
-    });
-
-    // Re-enable continue button if a choice has been made and not actively downloading
-    if (state.modelDownloadChoice && !state.modelDownloading) {
-      nextBtn.disabled = false;
-    }
-  }
-
-  async function startModelDownload() {
-    state.modelDownloading = true;
-    nextBtn.disabled = true;
-    nextBtn.innerHTML = '<span class="spinner"></span> Downloading…';
-
-    appendModelLog('Starting model download…');
-
-    let progressHandler = null;
-    if (window.electronAPI && window.electronAPI.onInstallProgress) {
-      progressHandler = (line) => appendModelLog(line);
-      window.electronAPI.onInstallProgress(progressHandler);
-    }
-
-    try {
-      const r = await window.electronAPI.downloadWhisperModel(state.whisperModel || 'small.en');
-      state.modelDownloading = false;
-      if (r.ok) {
-        state.modelDownloaded = true;
-        appendModelLog(`\n✓ Model (${state.whisperModel || 'small.en'}) downloaded successfully`);
-        nextBtn.disabled = false;
-        nextBtn.classList.remove('primary');
-        nextBtn.classList.add('success');
-        nextBtn.innerHTML = '<i class="fas fa-check-circle"></i> Continue';
-      } else {
-        appendModelLog(`\n✗ Download failed: ${r.message}`);
-        // Let user continue anyway; they'll download on first use
-        nextBtn.disabled = false;
-      }
-    } catch (e) {
-      state.modelDownloading = false;
-      appendModelLog(`\n! Error: ${e.message || e}`);
-      nextBtn.disabled = false;
-    } finally {
-      if (progressHandler && window.electronAPI.removeAllListeners) {
-        try { window.electronAPI.removeAllListeners('install-progress'); } catch (_) { /* ignore */ }
-      }
-    }
-  }
-
   // ── Wire up: Finish screen ────────────────────────────────────────
   function populateSummary() {
     const rows = [];
+    if (state.authConfigured) {
+      rows.push({
+        label: '<i class="fas fa-user-check"></i> Account',
+        value: state.authAuthenticated
+          ? `${state.authUser?.fullName || state.authUser?.email || 'Signed in'}`
+          : 'Not signed in',
+        cls: state.authAuthenticated ? 'ok' : 'skip',
+      });
+      if (state.authAuthenticated && state.authProfile?.target_role) {
+        rows.push({
+          label: '<i class="fas fa-briefcase"></i> Target Role',
+          value: `${state.authProfile.target_role} (${state.authProfile.experience_level || 'Mid-Level'})`,
+          cls: 'ok',
+        });
+      }
+      rows.push({
+        label: '<i class="fas fa-globe"></i> Web App &amp; Supabase',
+        value: state.authAuthenticated
+          ? (state.realtimeConnected ? 'Real-Time Sync Active' : 'Connected & Synced')
+          : 'Not connected',
+        cls: state.authAuthenticated ? 'ok' : 'skip',
+      });
+    }
     if (state.managedAiReady) {
       rows.push({
         label: '<i class="fas fa-shield-halved"></i> AI Engine',
@@ -600,25 +364,11 @@
         cls: ok ? 'ok' : 'skip',
       });
     }
-    if (state.speechProvider === 'whisper') {
-      rows.push({
-        label: '<i class="fas fa-microphone"></i> Speech',
-        value: state.whisperDetected ? `faster-whisper (${state.whisperModel || 'small.en'})` : 'Whisper (not installed)',
-        cls: state.whisperDetected ? 'ok' : 'skip',
-      });
-    } else if (state.speechProvider === 'azure') {
-      rows.push({
-        label: '<i class="fas fa-cloud"></i> Speech',
-        value: 'Azure',
-        cls: 'ok',
-      });
-    } else {
-      rows.push({
-        label: '<i class="fas fa-microphone"></i> Speech',
-        value: 'Skipped (configure later)',
-        cls: 'skip',
-      });
-    }
+    rows.push({
+      label: '<i class="fas fa-microphone"></i> Speech Engine',
+      value: 'Built-in faster-whisper (small.en) + SoundDevice (Ready)',
+      cls: 'ok',
+    });
     rows.push({
       label: '<i class="fas fa-file-lines"></i> Config saved to',
       value: '.env',
@@ -659,6 +409,7 @@
     const name = currentScreenName();
     if (!canAdvance()) {
       // Lightly nudge the user
+      if (name === 'auth') setAuthStatus('error', 'Please log in, sign up, or continue with Google');
       if (name === 'apikey') setKeyStatus('error', 'Enter a Gemini API key');
       return;
     }
@@ -683,51 +434,8 @@
         await window.electronAPI.saveSettings(payload);
       } catch (_) { /* surfaced elsewhere */ }
     }
-    if (name === 'speech' && window.electronAPI) {
-      try {
-        const payload = {
-          speechProvider:
-            state.speechProvider === 'skip' ? 'whisper' : state.speechProvider,
-        };
-        if (state.speechProvider === 'azure') {
-          payload.azureKey = state.azureKey;
-          payload.azureRegion = state.azureRegion;
-        }
-        if (state.speechProvider === 'whisper' && state.whisperCmd) {
-          payload.whisperCommand = quoteCommandIfNeeded(state.whisperCmd);
-        }
-        await window.electronAPI.saveSettings(payload);
-      } catch (_) { /* surfaced elsewhere */ }
-    }
 
-    // Whisper screen: kick off detection on entry
-    if (name === 'speech' && state.speechProvider === 'whisper') {
-      // (deferred: will run via enterWhisperScreen)
-    }
-
-    // Whisper screen "Continue" — if user wants to skip install, mark and proceed
-    if (name === 'whisper') {
-      // Persist whatever whisper command we found (could be empty if skipped)
-      if (window.electronAPI && state.whisperCmd) {
-        try {
-          await window.electronAPI.saveSettings({ whisperCommand: quoteCommandIfNeeded(state.whisperCmd) });
-        } catch (_) { /* ignore */ }
-      }
-    }
-
-    // Model download screen: persist chosen model
-    if (name === 'model-download') {
-      if (window.electronAPI && state.whisperModel) {
-        try {
-          await window.electronAPI.saveSettings({
-            whisperModel: state.whisperModel,
-            whisperLanguage: state.whisperModel.endsWith('.en') ? 'en' : 'auto',
-          });
-        } catch (_) { /* ignore */ }
-      }
-    }
-
-    // Finish: close onboarding
+    // Finish: close onboarding and launch overlay
     if (name === 'finish') {
       try {
         await window.electronAPI.completeFirstRun();
@@ -739,20 +447,15 @@
       return;
     }
 
-    // Move forward, with whisper-screen insertion handled by order logic
     const order = computeScreenOrder();
     const idx = order.indexOf(name);
     const nextName = order[idx + 1];
     if (!nextName) return;
 
-    // Compute new step index
     state.step = orderScreenToStep(nextName);
     showScreen(nextName);
-    if (nextName === 'whisper') enterWhisperScreen();
-    if (nextName === 'model-download') enterModelDownloadScreen();
     if (nextName === 'finish') populateSummary();
 
-    // Re-render stepper with new total
     refreshStepper();
   });
 
@@ -766,75 +469,338 @@
     showScreen(prevName);
   });
 
-  // Skip button: only shown on the whisper screen, lets user skip install
-  // even if the CLI isn't present (they can configure later).
-  function refreshSkipVisibility() {
-    skipBtn.style.display = currentScreenName() === 'whisper' && !state.whisperDetected
-      ? 'inline-flex'
-      : 'none';
+  if (skipBtn) {
+    skipBtn.style.display = 'none';
   }
 
-  // Hook into showScreen to keep skip visibility in sync
-  const _origShowScreen = showScreen;
-  showScreen = function (name) {
-    _origShowScreen(name);
-    refreshSkipVisibility();
-    refreshStepper();
-  };
+  // ── Wire up: Auth screen (Supabase Email + Google OAuth) ───────────
+  const authGoogleBtn = $('#authGoogleBtn');
+  const authTabLogin = $('#authTabLogin');
+  const authTabSignup = $('#authTabSignup');
+  const authNameField = $('#authNameField');
+  const authFullName = $('#authFullName');
+  const authEmail = $('#authEmail');
+  const authPassword = $('#authPassword');
+  const toggleAuthPwVis = $('#toggleAuthPwVis');
+  const authOtpWrap = $('#authOtpWrap');
+  const authOtpInput = $('#authOtpInput');
+  const authVerifyOtpBtn = $('#authVerifyOtpBtn');
+  const authResendOtpBtn = $('#authResendOtpBtn');
+  const authBackToLoginBtn = $('#authBackToLoginBtn');
+  const authSubmitBtn = $('#authSubmitBtn');
+  const authSubmitLabel = $('#authSubmitLabel');
+  const authStatus = $('#authStatus');
+  const authSignedInCard = $('#authSignedInCard');
+  const authFormWrap = $('#authFormWrap');
+  const authAvatar = $('#authAvatar');
+  const authUserName = $('#authUserName');
+  const authUserEmail = $('#authUserEmail');
+  const authOpenWebBtn = $('#authOpenWebBtn');
+  const authSignOutBtn = $('#authSignOutBtn');
+  const finishOpenWebBtn = $('#finishOpenWebBtn');
 
-  skipBtn.addEventListener('click', () => {
-    state.skippingWhisper = true;
-    // Jump to finish without installing
-    const order = computeScreenOrder();
-    const finishName = order[order.length - 1];
-    state.step = orderScreenToStep(finishName);
-    showScreen(finishName);
-    populateSummary();
+  function setAuthStatus(type, text) {
+    if (!authStatus) return;
+    if (!text) {
+      authStatus.style.display = 'none';
+      return;
+    }
+    authStatus.className = `status-pill ${type || 'idle'}`;
+    authStatus.style.display = 'inline-flex';
+    const icon = authStatus.querySelector('i');
+    const txt = authStatus.querySelector('.text');
+    if (icon) {
+      if (type === 'testing') icon.className = 'fas fa-circle-notch fa-spin';
+      else if (type === 'success') icon.className = 'fas fa-check-circle';
+      else if (type === 'error') icon.className = 'fas fa-circle-xmark';
+      else icon.className = 'fas fa-circle-info';
+    }
+    if (txt) txt.textContent = text;
+  }
+
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    if (authTabLogin) authTabLogin.classList.toggle('active', mode === 'login');
+    if (authTabSignup) authTabSignup.classList.toggle('active', mode === 'signup');
+    if (authNameField) authNameField.style.display = mode === 'signup' ? '' : 'none';
+    if (authOtpWrap) authOtpWrap.style.display = mode === 'otp' ? '' : 'none';
+    if (authSubmitBtn) authSubmitBtn.style.display = mode === 'otp' ? 'none' : 'inline-flex';
+    if (authSubmitLabel) authSubmitLabel.textContent = mode === 'signup' ? 'Create Account' : 'Log In';
+    if (authPassword) {
+      authPassword.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+    }
+  }
+
+  function applyAuthStatus(auth) {
+    const isAuth = !!(auth && auth.authenticated && auth.user);
+    state.authConfigured = auth && typeof auth.configured === 'boolean' ? auth.configured : state.authConfigured;
+    state.authAuthenticated = isAuth;
+    state.authUser = isAuth ? auth.user : null;
+    state.authProfile = isAuth ? (auth.profile || null) : null;
+    state.realtimeConnected = !!(isAuth && auth.realtimeConnected);
+
+    if (authSignedInCard) authSignedInCard.style.display = isAuth ? 'flex' : 'none';
+    if (authFormWrap) authFormWrap.style.display = isAuth ? 'none' : 'block';
+
+    if (isAuth && auth.user) {
+      const displayName = auth.user.fullName || auth.user.email || 'Signed In';
+      if (authUserName) authUserName.textContent = displayName;
+      if (authUserEmail) {
+        const rolePart = auth.profile?.target_role ? ` · ${auth.profile.target_role}` : '';
+        authUserEmail.textContent = `${auth.user.email || ''}${rolePart}`;
+      }
+      if (authAvatar) {
+        if (auth.user.avatarUrl) {
+          authAvatar.innerHTML = `<img src="${auth.user.avatarUrl}" alt="Avatar">`;
+        } else {
+          authAvatar.textContent = (displayName[0] || 'M').toUpperCase();
+        }
+      }
+      setAuthStatus('success', `Signed in as ${displayName} — real-time Web App & Supabase sync active`);
+      if (currentScreenName() === 'finish') {
+        populateSummary();
+      }
+    } else if (state.authMode !== 'otp') {
+      setAuthStatus('', '');
+    }
+
+    if (currentScreenName() === 'auth') {
+      nextBtn.disabled = state.authConfigured && !state.authAuthenticated;
+    }
+    refreshStepper();
+  }
+
+  async function completeAuthAdvance() {
+    if (!state.authAuthenticated) return;
+    if (state.sentinelExists && window.electronAPI && window.electronAPI.completeFirstRun) {
+      try {
+        await window.electronAPI.completeFirstRun();
+        await window.electronAPI.closeOnboarding();
+        state.finished = true;
+        return;
+      } catch (_) { /* fall through to next step */ }
+    }
+    if (currentScreenName() === 'auth') {
+      setTimeout(() => {
+        if (currentScreenName() === 'auth' && state.authAuthenticated) {
+          nextBtn.click();
+        }
+      }, 450);
+    }
+  }
+
+  if (authTabLogin) authTabLogin.addEventListener('click', () => { setAuthMode('login'); setAuthStatus('', ''); });
+  if (authTabSignup) authTabSignup.addEventListener('click', () => { setAuthMode('signup'); setAuthStatus('', ''); });
+
+  if (toggleAuthPwVis && authPassword) {
+    toggleAuthPwVis.addEventListener('click', () => {
+      const showing = authPassword.type === 'text';
+      authPassword.type = showing ? 'password' : 'text';
+      toggleAuthPwVis.innerHTML = showing ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
+    });
+  }
+
+  async function handleEmailAuthSubmit() {
+    if (!window.electronAPI) return;
+    const email = (authEmail?.value || '').trim();
+    const password = authPassword?.value || '';
+    const fullName = (authFullName?.value || '').trim();
+
+    if (!email || !password) {
+      setAuthStatus('error', 'Enter your email address and password.');
+      return;
+    }
+
+    authSubmitBtn.disabled = true;
+    setAuthStatus('testing', state.authMode === 'signup' ? 'Creating your account…' : 'Signing in…');
+
+    try {
+      const res = state.authMode === 'signup'
+        ? await window.electronAPI.authSignUp({ fullName, email, password })
+        : await window.electronAPI.authSignIn({ email, password });
+
+      if (res && res.ok) {
+        if (res.needsEmailVerification) {
+          state.authPendingEmail = email;
+          setAuthMode('otp');
+          setAuthStatus('idle', res.message || `Enter the verification code sent to ${email}`);
+        } else if (res.authenticated) {
+          applyAuthStatus(res);
+          await completeAuthAdvance();
+        }
+      } else {
+        setAuthStatus('error', (res && res.error) || 'Authentication failed.');
+      }
+    } catch (e) {
+      setAuthStatus('error', e.message || 'Authentication failed.');
+    } finally {
+      authSubmitBtn.disabled = false;
+    }
+  }
+
+  if (authSubmitBtn) {
+    authSubmitBtn.addEventListener('click', handleEmailAuthSubmit);
+  }
+  [authFullName, authEmail, authPassword].forEach((inputEl) => {
+    if (inputEl) {
+      inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleEmailAuthSubmit();
+        }
+      });
+    }
   });
 
-  // ── Manual install button (added dynamically) ─────────────────────
-  function addManualInstallButton() {
-    if (document.getElementById('installWhisperBtn')) return;
-    const btn = document.createElement('button');
-    btn.id = 'installWhisperBtn';
-    btn.type = 'button';
-    btn.className = 'btn primary';
-    btn.style.marginTop = '12px';
-    btn.innerHTML = '<i class="fas fa-download"></i> Install Whisper now';
-    btn.addEventListener('click', runWhisperInstall);
-    document.querySelector('[data-screen="whisper"]').appendChild(btn);
+  if (authVerifyOtpBtn) {
+    authVerifyOtpBtn.addEventListener('click', async () => {
+      const token = (authOtpInput?.value || '').trim();
+      const email = state.authPendingEmail || (authEmail?.value || '').trim();
+      if (!email || !token) {
+        setAuthStatus('error', 'Enter the verification code from your email.');
+        return;
+      }
+      authVerifyOtpBtn.disabled = true;
+      setAuthStatus('testing', 'Verifying code…');
+      try {
+        const res = await window.electronAPI.authVerifyOtp({ email, token });
+        if (res && res.ok && res.authenticated) {
+          applyAuthStatus(res);
+          await completeAuthAdvance();
+        } else {
+          setAuthStatus('error', (res && res.error) || 'Invalid verification code.');
+        }
+      } catch (e) {
+        setAuthStatus('error', e.message || 'Verification failed.');
+      } finally {
+        authVerifyOtpBtn.disabled = false;
+      }
+    });
   }
 
-  // Show install button after detection runs and finds nothing
-  const _origDetect = runWhisperDetect;
-  runWhisperDetect = async function () {
-    await _origDetect();
-    if (!state.whisperDetected) addManualInstallButton();
-  };
+  if (authBackToLoginBtn) {
+    authBackToLoginBtn.addEventListener('click', () => {
+      setAuthMode('login');
+      setAuthStatus('idle', 'Sign in with your verified email and password.');
+    });
+  }
+
+  if (authOpenWebBtn) {
+    authOpenWebBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || !window.electronAPI.openWebApp) return;
+      authOpenWebBtn.disabled = true;
+      try {
+        await window.electronAPI.openWebApp();
+      } finally {
+        authOpenWebBtn.disabled = false;
+      }
+    });
+  }
+
+  if (finishOpenWebBtn) {
+    finishOpenWebBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || !window.electronAPI.openWebApp) return;
+      finishOpenWebBtn.disabled = true;
+      try {
+        await window.electronAPI.openWebApp();
+      } finally {
+        finishOpenWebBtn.disabled = false;
+      }
+    });
+  }
+
+  if (authResendOtpBtn) {
+    authResendOtpBtn.addEventListener('click', async () => {
+      const email = state.authPendingEmail || (authEmail?.value || '').trim();
+      if (!email) return;
+      authResendOtpBtn.disabled = true;
+      setAuthStatus('testing', 'Resending confirmation email…');
+      try {
+        const res = await window.electronAPI.authResendOtp(email);
+        if (res && res.ok) {
+          setAuthStatus('success', res.message || 'Confirmation email sent.');
+        } else {
+          setAuthStatus('error', (res && res.error) || 'Failed to resend code.');
+        }
+      } finally {
+        authResendOtpBtn.disabled = false;
+      }
+    });
+  }
+
+  if (authGoogleBtn) {
+    authGoogleBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || !window.electronAPI.authWithGoogle) return;
+      authGoogleBtn.disabled = true;
+      setAuthStatus('testing', 'Complete Google sign-in in your browser…');
+      try {
+        const res = await window.electronAPI.authWithGoogle();
+        if (res && res.ok && res.authenticated) {
+          applyAuthStatus(res);
+          await completeAuthAdvance();
+        } else {
+          setAuthStatus('error', (res && res.error) || 'Google sign-in failed or was cancelled.');
+        }
+      } catch (e) {
+        setAuthStatus('error', e.message || 'Google sign-in failed.');
+      } finally {
+        authGoogleBtn.disabled = false;
+      }
+    });
+  }
+
+  if (authSignOutBtn) {
+    authSignOutBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || !window.electronAPI.authSignOut) return;
+      await window.electronAPI.authSignOut();
+      setAuthMode('login');
+      applyAuthStatus({ configured: state.authConfigured, authenticated: false, user: null });
+    });
+  }
 
   // ── Boot ──────────────────────────────────────────────────────────
   showScreen('welcome');
 
-  // Pre-populate backend AI state so onboarding skips asking for API keys when ready.
+  function applyFirstRunStatus(s) {
+    if (!s) return;
+    state.sentinelExists = !!s.sentinelExists;
+    state.managedAiReady = !!s.managedAiReady;
+    state.llmConfigured = !!s.llmConfigured;
+    if (s.openrouterModel && openrouterModelInput) {
+      state.openrouterModel = s.openrouterModel;
+      openrouterModelInput.value = s.openrouterModel;
+    }
+    if (s.openrouterConfigured) {
+      state.openrouterConfigured = true;
+      if (openrouterInput) openrouterInput.placeholder = '•••••••••••••••• (managed in backend)';
+    }
+    if (s.geminiConfigured) {
+      state.geminiConfigured = true;
+      if (geminiInput) geminiInput.placeholder = '•••••••••••••••• (managed in backend)';
+    }
+    if (s.auth) {
+      applyAuthStatus(s.auth);
+    }
+    selectLlmProvider(s.llmProvider || (s.geminiConfigured && !s.openrouterConfigured ? 'gemini' : 'openrouter'));
+    if ((s.openAuthScreen || (s.needsAuth && s.sentinelExists)) && state.authConfigured && !state.authAuthenticated) {
+      state.step = orderScreenToStep('auth');
+      showScreen('auth');
+    }
+    refreshStepper();
+  }
+
+  if (window.electronAPI && window.electronAPI.onFirstRun) {
+    window.electronAPI.onFirstRun((s) => applyFirstRunStatus(s));
+  }
+  if (window.electronAPI && window.electronAPI.onAuthStateChanged) {
+    window.electronAPI.onAuthStateChanged((auth) => applyAuthStatus(auth));
+  }
+  if (window.electronAPI && window.electronAPI.onAccountDetailsUpdated) {
+    window.electronAPI.onAccountDetailsUpdated((details) => applyAuthStatus(details));
+  }
+
+  // Pre-populate backend AI & Supabase Auth status on boot.
   if (window.electronAPI && window.electronAPI.getFirstRunStatus) {
-    window.electronAPI.getFirstRunStatus().then((s) => {
-      if (!s) return;
-      state.managedAiReady = !!s.managedAiReady;
-      state.llmConfigured = !!s.llmConfigured;
-      if (s.openrouterModel && openrouterModelInput) {
-        state.openrouterModel = s.openrouterModel;
-        openrouterModelInput.value = s.openrouterModel;
-      }
-      if (s.openrouterConfigured) {
-        state.openrouterConfigured = true;
-        if (openrouterInput) openrouterInput.placeholder = '•••••••••••••••• (managed in backend)';
-      }
-      if (s.geminiConfigured) {
-        state.geminiConfigured = true;
-        if (geminiInput) geminiInput.placeholder = '•••••••••••••••• (managed in backend)';
-      }
-      selectLlmProvider(s.llmProvider || (s.geminiConfigured && !s.openrouterConfigured ? 'gemini' : 'openrouter'));
-      refreshStepper();
-    }).catch(() => {});
+    window.electronAPI.getFirstRunStatus().then(applyFirstRunStatus).catch(() => { });
   }
 })();

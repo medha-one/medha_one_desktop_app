@@ -305,6 +305,137 @@
         </div>
 
         <div class="settings-content">
+            <div class="settings-section" id="accountSection">
+                <div class="settings-section-title" style="justify-content: space-between;">
+                    <span style="display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-user-shield"></i>
+                        Account &amp; Cloud Sync
+                    </span>
+                    <span id="accountRealtimeBadge" style="display:none; font-size:10.5px; font-weight:600; color:#4ade80; background:rgba(74,222,128,0.12); border:1px solid rgba(74,222,128,0.3); padding:2px 8px; border-radius:999px;">&#9679; Live Sync</span>
+                </div>
+                <div class="settings-section-content">
+                    <div class="settings-item">
+                        <div style="min-width:0; padding-right:10px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                <div class="settings-item-label" id="accountUserLabel">Not signed in</div>
+                                <span id="accountPlanBadge" style="display:none; font-size:10px; font-weight:600; text-transform:uppercase; color:#93c5fd; background:rgba(96,165,250,0.14); border:1px solid rgba(96,165,250,0.3); padding:1px 6px; border-radius:4px;">Starter</span>
+                            </div>
+                            <div class="settings-item-description" id="accountUserMeta">Sign in with Email or Google to sync your profile, resume, and interview history</div>
+                        </div>
+                        <div style="display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap;">
+                            <button class="btn" id="accountSignInBtn" type="button">
+                                <i class="fas fa-right-to-bracket"></i> Log In / Sign Up
+                            </button>
+                            <button class="btn" id="accountSyncNowBtn" type="button" style="display:none;" title="Sync now with Supabase">
+                                <i class="fas fa-arrows-rotate"></i>
+                            </button>
+                            <button class="btn" id="accountWebAppBtn" type="button" style="display:none;">
+                                <i class="fas fa-arrow-up-right-from-square"></i> Web App
+                            </button>
+                            <button class="btn btn-quit" id="accountSignOutBtn" type="button" style="display:none;">
+                                <i class="fas fa-right-from-bracket"></i> Sign Out
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="accountAuthPanel" style="display:none; margin-top:10px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.10);">
+                        <div style="display:flex; flex-direction:column; gap:10px;">
+                            <button type="button" class="btn" id="settingsAuthGoogleBtn" style="width:100%; justify-content:center; padding:8px 12px; background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.18); font-weight:500;">
+                                <i class="fab fa-google"></i> Continue with Google
+                            </button>
+                            <div style="display:flex; gap:6px;">
+                                <button type="button" class="btn" id="settingsAuthTabLogin" style="flex:1; justify-content:center; background:rgba(96,165,250,0.22); border:1px solid rgba(96,165,250,0.45);">Log In</button>
+                                <button type="button" class="btn" id="settingsAuthTabSignup" style="flex:1; justify-content:center; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);">Sign Up</button>
+                            </div>
+                            <div id="settingsAuthCredWrap" style="display:flex; flex-direction:column; gap:8px;">
+                                <div id="settingsAuthNameWrap" style="display:none;">
+                                    <div class="settings-item-description" style="margin-top:0; margin-bottom:4px;">Full Name</div>
+                                    <input type="text" class="input-field" id="settingsAuthName" placeholder="Your full name" style="max-width:none;">
+                                </div>
+                                <div>
+                                    <div class="settings-item-description" style="margin-top:0; margin-bottom:4px;">Email Address</div>
+                                    <input type="email" class="input-field" id="settingsAuthEmail" placeholder="you@example.com" style="max-width:none;">
+                                </div>
+                                <div>
+                                    <div class="settings-item-description" style="margin-top:0; margin-bottom:4px;">Password</div>
+                                    <div style="display:flex; gap:6px; align-items:center;">
+                                        <input type="password" class="input-field" id="settingsAuthPassword" placeholder="Minimum 6 characters" style="max-width:none; flex:1;">
+                                        <button type="button" class="btn" id="settingsAuthTogglePwd" title="Show or hide password" style="padding:8px 10px;">
+                                            <i class="fas fa-eye"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:2px;">
+                                    <button type="button" class="btn" id="settingsAuthSubmitBtn" style="background:rgba(96,165,250,0.28); border:1px solid rgba(96,165,250,0.5);">
+                                        <i class="fas fa-right-to-bracket"></i> Log In to Supabase
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="settingsAuthOtpWrap" style="display:none; flex-direction:column; gap:8px;">
+                                <div class="settings-note" style="margin-top:0;">Enter the verification code sent to <strong id="settingsAuthOtpEmail">your email</strong>.</div>
+                                <input type="text" class="input-field" id="settingsAuthOtpCode" placeholder="Enter verification code" style="max-width:none; letter-spacing:2px;">
+                                <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                                    <button type="button" class="btn" id="settingsAuthBackLoginBtn">Back</button>
+                                    <button type="button" class="btn" id="settingsAuthResendOtpBtn">Resend Code</button>
+                                    <button type="button" class="btn" id="settingsAuthVerifyOtpBtn" style="background:rgba(74,222,128,0.22); border:1px solid rgba(74,222,128,0.45);">
+                                        <i class="fas fa-check"></i> Verify &amp; Connect
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="settingsAuthStatus" class="settings-note" style="margin-top:0;"></div>
+                        </div>
+                    </div>
+
+                    <div id="accountDetailsPanel" style="display:none; margin-top:10px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.10);">
+                        <div class="settings-item">
+                            <div>
+                                <div class="settings-item-label">Full Name</div>
+                                <div class="settings-item-description">Synced across desktop &amp; web</div>
+                            </div>
+                            <input type="text" class="input-field" id="accountFullName" placeholder="Your full name">
+                        </div>
+                        <div class="settings-item">
+                            <div>
+                                <div class="settings-item-label">Target Role</div>
+                                <div class="settings-item-description">Tailors interview answers &amp; web profile</div>
+                            </div>
+                            <input type="text" class="input-field" id="accountTargetRole" placeholder="Software Engineer">
+                        </div>
+                        <div class="settings-item">
+                            <div>
+                                <div class="settings-item-label">Experience Level</div>
+                                <div class="settings-item-description">Current career level</div>
+                            </div>
+                            <select class="input-field" id="accountExperienceLevel">
+                                <option value="Intern / New Grad">Intern / New Grad</option>
+                                <option value="Junior">Junior</option>
+                                <option value="Mid-Level">Mid-Level</option>
+                                <option value="Senior">Senior</option>
+                                <option value="Staff / Principal">Staff / Principal</option>
+                            </select>
+                        </div>
+                        <div class="settings-item">
+                            <div>
+                                <div class="settings-item-label">Target Companies</div>
+                                <div class="settings-item-description">Comma-separated list</div>
+                            </div>
+                            <input type="text" class="input-field" id="accountTargetCompanies" placeholder="Google, Stripe, Razorpay">
+                        </div>
+                        <div class="settings-item" style="margin-bottom:4px;">
+                            <div class="settings-stack">
+                                <div id="accountSyncMeta" class="settings-note">Synced with Supabase</div>
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                                    <span id="accountSaveStatus" class="settings-note"></span>
+                                    <button type="button" class="btn" id="saveAccountDetailsBtn">
+                                        <i class="fas fa-cloud-arrow-up"></i> Save &amp; Sync Details
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="settings-section">
                 <div class="settings-section-title">
                     <i class="fas fa-code"></i>
@@ -406,35 +537,11 @@
                 <div class="settings-section-content">
                     <div class="settings-item">
                         <div>
-                            <div class="settings-item-label">Speech Provider</div>
-                            <div class="settings-item-description">Choose Azure Speech or a local OpenAI Whisper CLI
-                            </div>
-                        </div>
-                        <select class="input-field" id="speechProvider">
-                            <option value="azure">Azure Speech</option>
-                            <option value="whisper">Local Whisper</option>
-                        </select>
-                    </div>
-
-                    <!-- Azure fields (shown only when Azure is selected) -->
-                    <div id="azureFields" class="settings-group">
-                        <div class="settings-item">
-                            <div>
-                                <div class="settings-item-label">Azure Speech Key</div>
-                                <div class="settings-item-description">Your Azure Cognitive Services API key</div>
-                            </div>
-                            <input type="password" class="input-field" id="azureKey" placeholder="Enter your Azure key">
-                        </div>
-                        <div class="settings-item">
-                            <div>
-                                <div class="settings-item-label">Azure Region</div>
-                                <div class="settings-item-description">Your Azure service region</div>
-                            </div>
-                            <input type="text" class="input-field" id="azureRegion" placeholder="e.g. eastus">
+                            <div class="settings-item-label">Built-in Open-Source Speech Engine</div>
+                            <div class="settings-item-description">Local faster-whisper (small.en) + SoundDevice + NumPy — ready out of the box</div>
                         </div>
                     </div>
 
-                    <!-- Whisper fields (shown only when Whisper is selected) -->
                     <div id="whisperFields" class="settings-group">
                         <div class="settings-item">
                             <div class="settings-stack">
@@ -537,11 +644,6 @@
                             apply immediately and save to <code>.env</code>.
                         </div>
                     </div>
-
-                    <div id="azureFieldsNote" class="settings-note">
-                        Azure credentials apply immediately and are also written back to <code>.env</code> so they
-                        persist across restarts.
-                    </div>
                 </div>
             </div>
 
@@ -640,6 +742,7 @@
         </div>
     </div>
 
+    <script src="./src/ui/stealth-ui.js"></script>
     <script src="./src/ui/settings-window.js"></script>
 </body>
 

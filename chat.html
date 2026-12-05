@@ -690,6 +690,10 @@
           <i class="fas fa-microphone"></i>
           Live Transcription & Chat
           <div class="recording-indicator" id="recordingIndicator"></div>
+          <button id="chatSyncPill" type="button" title="Supabase Live Sync status" style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:600;border:1px solid rgba(96,165,250,0.32);background:rgba(96,165,250,0.14);color:#93c5fd;-webkit-app-region:no-drag;">
+            <span id="chatSyncDot" style="width:6px;height:6px;border-radius:50%;background:#93c5fd;"></span>
+            <span id="chatSyncText">Sign In</span>
+          </button>
         </div>
         <div class="header-actions">
           <button class="icon-button" id="uploadResumeChatBtn" title="Upload &amp; Analyze Resume (.pdf, .docx, .txt)" style="display:flex;align-items:center;gap:5px;font-size:11px;font-weight:600;">
@@ -1190,9 +1194,58 @@
         blocks.forEach(b => addCodeSnippet(b.language, b.code));
       }
 
-      // Streaming response lifecycle: create live bubble on start, append deltas,
-      // then replace with formatted markdown + extracted PrismJS code snippets.
+      // Streaming response lifecycle: create live bubble on start, append deltas with
+      // throttled live Markdown rendering, then replace with final snippets.
       const streamBuffers = {};
+      const streamTimers = {};
+      let chatAuthenticated = false;
+
+      const chatSyncPill = document.getElementById('chatSyncPill');
+      const chatSyncDot = document.getElementById('chatSyncDot');
+      const chatSyncText = document.getElementById('chatSyncText');
+
+      function applyChatAuthStatus(auth) {
+        if (!chatSyncPill || !chatSyncDot || !chatSyncText) return;
+        const user = auth && auth.authenticated ? auth.user : null;
+        chatAuthenticated = Boolean(user);
+        if (user) {
+          const isLive = Boolean(auth.realtimeConnected);
+          chatSyncPill.style.background = isLive ? 'rgba(74, 222, 128, 0.14)' : 'rgba(251, 191, 36, 0.14)';
+          chatSyncPill.style.borderColor = isLive ? 'rgba(74, 222, 128, 0.34)' : 'rgba(251, 191, 36, 0.34)';
+          chatSyncPill.style.color = isLive ? '#86efac' : '#fde68a';
+          chatSyncDot.style.background = isLive ? '#4ade80' : '#fbbf24';
+          chatSyncText.textContent = isLive ? 'Live Sync' : 'Syncing';
+          chatSyncPill.title = `${user.email || user.fullName || 'Signed in'} · Click to open Web App`;
+        } else {
+          chatSyncPill.style.background = 'rgba(96, 165, 250, 0.14)';
+          chatSyncPill.style.borderColor = 'rgba(96, 165, 250, 0.32)';
+          chatSyncPill.style.color = '#93c5fd';
+          chatSyncDot.style.background = '#93c5fd';
+          chatSyncText.textContent = 'Sign In';
+          chatSyncPill.title = 'Click to sign in with Supabase';
+        }
+      }
+
+      if (chatSyncPill && whysperAPI) {
+        chatSyncPill.addEventListener('click', () => {
+          if (chatAuthenticated && whysperAPI.openWebApp) {
+            whysperAPI.openWebApp();
+          } else if (whysperAPI.showSettings) {
+            whysperAPI.showSettings({ openAuth: true });
+          }
+        });
+        if (whysperAPI.getAccountDetails) {
+          whysperAPI.getAccountDetails().then(applyChatAuthStatus).catch(() => {});
+        } else if (whysperAPI.authGetStatus) {
+          whysperAPI.authGetStatus().then(applyChatAuthStatus).catch(() => {});
+        }
+        if (whysperAPI.onAuthStateChanged) {
+          whysperAPI.onAuthStateChanged((auth) => applyChatAuthStatus(auth));
+        }
+        if (whysperAPI.onAccountDetailsUpdated) {
+          whysperAPI.onAccountDetailsUpdated((details) => applyChatAuthStatus(details));
+        }
+      }
 
       function beginStreamingResponse(messageId) {
         try { hideThinkingIndicator(); } catch (_) {}
@@ -1205,7 +1258,7 @@
 
         const timeDiv = document.createElement('div');
         timeDiv.className = 'message-time';
-        timeDiv.textContent = new Date().toLocaleTimeString();
+        timeDiv.textContent = `${new Date().toLocaleTimeString()} · Streaming…`;
 
         const textDiv = document.createElement('div');
         textDiv.className = 'message-text';
@@ -1218,6 +1271,21 @@
         chatMessages.scrollTop = chatMessages.scrollHeight;
       }
 
+      function flushChatStreamBubble(messageId) {
+        streamTimers[messageId] = null;
+        if (!chatMessages) return;
+        const messageDiv = chatMessages.querySelector(`[data-stream-id="${messageId}"]`);
+        if (!messageDiv) return;
+        const textDiv = messageDiv.querySelector('.message-text');
+        if (!textDiv) return;
+        const wasNearBottom = (chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight) < 80;
+        textDiv.innerHTML = formatMarkdown(streamBuffers[messageId] || '');
+        if (window.renderMathInElement) window.renderMathInElement(textDiv);
+        if (wasNearBottom) {
+          chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+      }
+
       function appendStreamingChunk(messageId, delta) {
         if (!messageId || !delta || !chatMessages) return;
         let messageDiv = chatMessages.querySelector(`[data-stream-id="${messageId}"]`);
@@ -1227,15 +1295,17 @@
         }
         if (!messageDiv) return;
         streamBuffers[messageId] = (streamBuffers[messageId] || '') + delta;
-        const textDiv = messageDiv.querySelector('.message-text');
-        if (textDiv) {
-          textDiv.textContent = streamBuffers[messageId];
+        if (!streamTimers[messageId]) {
+          streamTimers[messageId] = setTimeout(() => flushChatStreamBubble(messageId), 60);
         }
-        chatMessages.scrollTop = chatMessages.scrollHeight;
       }
 
       function finalizeStreamingResponse(messageId, response) {
         if (messageId && chatMessages) {
+          if (streamTimers[messageId]) {
+            clearTimeout(streamTimers[messageId]);
+            delete streamTimers[messageId];
+          }
           const messageDiv = chatMessages.querySelector(`[data-stream-id="${messageId}"]`);
           if (messageDiv) {
             messageDiv.remove();
@@ -1531,6 +1601,13 @@
       // Initialize
       if (!chatHistory || chatHistory.length === 0) {
         addMessage('Medha-one Chat ready. Type a question, press Ctrl+Shift+S for a screenshot, or use the mic.', 'system');
+      }
+    </script>
+    <script src="./src/ui/stealth-ui.js"></script>
+    <script>
+      if (window.MedhaStealthUI) {
+        window.MedhaStealthUI.installStealthCursor();
+        window.MedhaStealthUI.enableStealthDrag(['.chat-header', '.drag-handle']);
       }
     </script>
   </body>

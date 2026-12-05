@@ -418,13 +418,25 @@ class WhisperInstaller {
    * so paths with spaces survive intact.
    */
   _candidateCommands() {
+    const ext = this.platform === 'win32' ? '.exe' : '';
     const vp = this.venvPaths;
-    const out = [
+    const out = [];
+    if (process.resourcesPath) {
+      const bundledPy = path.join(process.resourcesPath, 'whisper-runtime', `python${ext}`);
+      if (fs.existsSync(bundledPy)) {
+        out.push([bundledPy, '-m', 'faster_whisper']);
+      }
+    }
+    const localRuntimePy = path.resolve(__dirname, '..', '..', 'build', 'whisper-runtime', `python${ext}`);
+    if (fs.existsSync(localRuntimePy)) {
+      out.push([localRuntimePy, '-m', 'faster_whisper']);
+    }
+    out.push(
       // Project-local venv — faster-whisper is preferred, legacy whisper CLI supported.
       [vp.python, '-m', 'faster_whisper'],
       [vp.whisper],
       [vp.python, '-m', 'whisper'],
-    ];
+    );
 
     if (this.platform === 'win32') {
       out.push(

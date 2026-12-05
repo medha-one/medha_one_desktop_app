@@ -213,6 +213,30 @@ class ResumeService {
     return this.getStatus();
   }
 
+  ingestCloudResume({ fileName = 'cloud-resume.pdf', fileType = 'pdf', text = '', targetRole = '' } = {}) {
+    const normalized = String(text || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!normalized) return this.getStatus();
+
+    const wordCount = normalized.split(/\s+/).filter(Boolean).length;
+    const analysis = this._extractLocalAnalysis(normalized);
+    if (targetRole && !analysis.headline) analysis.headline = targetRole;
+    this.resume = {
+      fileName,
+      fileType: String(fileType || 'pdf').toLowerCase(),
+      uploadedAt: new Date().toISOString(),
+      charCount: normalized.length,
+      wordCount,
+      text: normalized,
+      analysis
+    };
+    this._saveToDisk();
+    logger.info('Hydrated resume from Supabase cloud', { fileName, wordCount });
+    return this.getStatus();
+  }
+
   _getParserScriptPath() {
     const sourcePath = path.resolve(__dirname, '..', '..', 'scripts', 'parse_document.py');
     return sourcePath.includes('app.asar')
@@ -227,6 +251,18 @@ class ResumeService {
 
     if (process.env.WHISPER_PYTHON && fs.existsSync(process.env.WHISPER_PYTHON)) {
       candidates.push(process.env.WHISPER_PYTHON);
+    }
+
+    if (process.resourcesPath) {
+      const bundledPy = path.join(process.resourcesPath, 'whisper-runtime', `python${ext}`);
+      if (fs.existsSync(bundledPy)) {
+        candidates.push(bundledPy);
+      }
+    }
+
+    const localRuntimePy = path.resolve(__dirname, '..', '..', 'build', 'whisper-runtime', `python${ext}`);
+    if (fs.existsSync(localRuntimePy)) {
+      candidates.push(localRuntimePy);
     }
 
     const projectVenvPy = path.resolve(__dirname, '..', '..', '.venv-whisper', binDir, `python${ext}`);

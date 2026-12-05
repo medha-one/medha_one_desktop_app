@@ -23,8 +23,10 @@ function readEnvFile(envPath) {
 
 function main() {
   const repoEnv = readEnvFile(path.resolve(__dirname, '..', '.env'));
-  const rawOr = String(process.env.OPENROUTER_API_KEY || repoEnv.OPENROUTER_API_KEY || '').trim();
-  const rawGem = String(process.env.GEMINI_API_KEY || repoEnv.GEMINI_API_KEY || '').trim();
+  const pick = (name) => String(process.env[name] || repoEnv[name] || '').trim();
+
+  const rawOr = pick('OPENROUTER_API_KEY');
+  const rawGem = pick('GEMINI_API_KEY');
 
   let openrouterKey = '';
   let geminiKey = '';
@@ -40,7 +42,7 @@ function main() {
     geminiKey = rawGem;
   }
 
-  let llmProvider = String(process.env.LLM_PROVIDER || repoEnv.LLM_PROVIDER || '').trim().toLowerCase();
+  let llmProvider = pick('LLM_PROVIDER').toLowerCase();
   if (llmProvider === 'openrouter' && !openrouterKey && geminiKey) {
     llmProvider = 'gemini';
   } else if (llmProvider === 'gemini' && !geminiKey && openrouterKey) {
@@ -49,15 +51,30 @@ function main() {
     llmProvider = openrouterKey ? 'openrouter' : (geminiKey ? 'gemini' : 'openrouter');
   }
 
+  const supabaseUrl = !isPlaceholder(pick('SUPABASE_URL')) ? pick('SUPABASE_URL').replace(/\/+$/, '') : '';
+  const rawPub = pick('SUPABASE_PUBLISHABLE_KEY') || pick('SUPABASE_KEY');
+  const supabasePublishableKey = !isPlaceholder(rawPub) ? rawPub : '';
+  const supabaseSecretKey = !isPlaceholder(pick('SUPABASE_SECRET_KEY')) ? pick('SUPABASE_SECRET_KEY') : '';
+  const supabaseJwksUrl = !isPlaceholder(pick('SUPABASE_JWKS_URL'))
+    ? pick('SUPABASE_JWKS_URL')
+    : (supabaseUrl ? `${supabaseUrl}/auth/v1/.well-known/jwks.json` : '');
+  const rawWebappUrl = pick('WEBAPP_URL');
+  const webappUrl = (!isPlaceholder(rawWebappUrl) && /^https?:\/\//i.test(rawWebappUrl)) ? rawWebappUrl : '';
+
   const secretPayload = {
     llmProvider,
     openrouterKey,
     geminiKey,
-    openrouterModel: String(repoEnv.OPENROUTER_MODEL || 'auto').trim() || 'auto'
+    openrouterModel: pick('OPENROUTER_MODEL') || 'auto',
+    supabaseUrl,
+    supabasePublishableKey,
+    supabaseSecretKey,
+    supabaseJwksUrl,
+    webappUrl
   };
 
-  if (!openrouterKey && !geminiKey) {
-    console.warn('generate-runtime-secrets: no active API keys found in .env; skipping encrypted vault.');
+  if (!openrouterKey && !geminiKey && !supabaseUrl) {
+    console.warn('generate-runtime-secrets: no active credentials found in .env; skipping encrypted vault.');
     return;
   }
 
@@ -78,7 +95,7 @@ function main() {
   };
 
   fs.writeFileSync(ENCRYPTED_PATH, JSON.stringify(out), 'utf8');
-  console.log(`Generated encrypted backend runtime vault (${llmProvider}) -> ${path.relative(process.cwd(), ENCRYPTED_PATH)}`);
+  console.log(`Generated encrypted backend runtime vault (${llmProvider}, supabase=${Boolean(supabaseUrl && supabaseSecretKey)}) -> ${path.relative(process.cwd(), ENCRYPTED_PATH)}`);
 }
 
 main();

@@ -4,8 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Medha-one</title>
+    <link href="./src/styles/common.css" rel="stylesheet">
+    <link rel="stylesheet" href="./node_modules/prismjs/themes/prism-tomorrow.min.css">
     <script src="lib/markdown.js"></script>
     <script src="lib/mathrender.js"></script>
+    <script src="./node_modules/prismjs/prism.min.js"></script>
+    <script src="./node_modules/prismjs/plugins/autoloader/prism-autoloader.min.js"></script>
+    <script>
+      try { if (window.Prism && Prism.plugins && Prism.plugins.autoloader) { Prism.plugins.autoloader.languages_path = './node_modules/prismjs/components/'; } } catch (_) {}
+    </script>
     <style>
         .text-white { color: white; }
         .text-gray-300 { color: #d1d5db; }
@@ -362,8 +369,32 @@
         }
         .window-controls {
             display: flex;
+            align-items: center;
             gap: 6px;
             -webkit-app-region: no-drag;
+        }
+        .header-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 10.5px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: rgba(255, 255, 255, 0.85);
+            letter-spacing: 0.2px;
+        }
+        .header-pill.streaming {
+            background: rgba(96, 165, 250, 0.16);
+            border-color: rgba(96, 165, 250, 0.35);
+            color: #93c5fd;
+        }
+        .header-pill.ready {
+            background: rgba(74, 222, 128, 0.14);
+            border-color: rgba(74, 222, 128, 0.30);
+            color: #86efac;
         }
         .window-btn {
             width: 22px;
@@ -429,9 +460,12 @@
         <div class="window-header" title="Drag to move">
             <div class="window-title" style="display:flex;align-items:center;gap:7px;">
                 <img src="./assests/icons/logo-64.png" alt="Medha-one" style="width:16px;height:16px;border-radius:4px;object-fit:cover;flex-shrink:0;" />
-                <span>Medha-one · AI Response</span>
+                <span>Medha-one</span>
+                <span id="response-skill-badge" class="header-pill" style="text-transform:uppercase;">DSA</span>
+                <span id="response-status-pill" class="header-pill" style="display:none;">Ready</span>
             </div>
             <div class="window-controls">
+                <button id="copy-all-btn" class="window-btn" style="width:auto;padding:0 8px;font-size:11px;display:none;" title="Copy full answer">Copy</button>
                 <button id="minimize-window-btn" class="window-btn" title="Minimize" aria-label="Minimize">&#8722;</button>
                 <button id="close-window-btn" class="window-btn window-btn-close" title="Close" aria-label="Close">&times;</button>
             </div>
@@ -539,12 +573,57 @@
                 
                 let activeStreamId = null;
                 let activeStreamText = '';
+                let streamRenderTimer = null;
+                let lastRenderedResponse = '';
+
+                const skillBadge = document.getElementById('response-skill-badge');
+                const statusPill = document.getElementById('response-status-pill');
+                const copyAllBtn = document.getElementById('copy-all-btn');
+                if (copyAllBtn) {
+                    attachCopy(copyAllBtn, () => lastRenderedResponse);
+                }
+
+                const setStatusPill = (mode, text) => {
+                    if (!statusPill) return;
+                    statusPill.classList.remove('streaming', 'ready');
+                    if (!text) {
+                        statusPill.style.display = 'none';
+                        return;
+                    }
+                    statusPill.style.display = 'inline-flex';
+                    if (mode) statusPill.classList.add(mode);
+                    statusPill.textContent = text;
+                };
+
+                if (window.electronAPI.onInteractionModeChanged) {
+                    window.electronAPI.onInteractionModeChanged((_event, interactive) => {
+                        isInteractive = Boolean(interactive);
+                        if (isInteractive) enableScrolling();
+                        else disableScrolling();
+                    });
+                }
+
+                if (window.electronAPI.onSkillChanged) {
+                    window.electronAPI.onSkillChanged((_event, data) => {
+                        if (data && data.skill && skillBadge) {
+                            currentSkill = data.skill;
+                            skillBadge.textContent = String(data.skill).toUpperCase();
+                        }
+                    });
+                }
 
                 // Set up show-loading event listener
                 window.electronAPI.onShowLoading(() => {
                     console.log('[LLM-RESPONSE] show-loading received');
                     activeStreamId = null;
                     activeStreamText = '';
+                    lastRenderedResponse = '';
+                    if (streamRenderTimer) {
+                        clearTimeout(streamRenderTimer);
+                        streamRenderTimer = null;
+                    }
+                    if (copyAllBtn) copyAllBtn.style.display = 'none';
+                    setStatusPill('streaming', 'Analyzing…');
                     showLoadingState();
                 });
 
@@ -553,27 +632,42 @@
                         if (data && data.messageId) {
                             activeStreamId = data.messageId;
                             activeStreamText = '';
+                            if (data.skill && skillBadge) {
+                                skillBadge.textContent = String(data.skill).toUpperCase();
+                            }
+                            setStatusPill('streaming', 'Streaming…');
                         }
                     });
                 }
+
+                const flushStreamMarkdown = () => {
+                    streamRenderTimer = null;
+                    const fullContent = document.getElementById('full-content');
+                    const fullMarkdown = document.getElementById('full-markdown');
+                    if (!fullContent || !fullMarkdown) return;
+                    fullMarkdown.innerHTML = renderMarkdown(activeStreamText);
+                    if (window.renderMathInElement) window.renderMathInElement(fullMarkdown);
+                    const scroller = fullContent.querySelector('.full-content-inner');
+                    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+                };
 
                 if (window.electronAPI.onTranscriptionLlmResponseChunk) {
                     window.electronAPI.onTranscriptionLlmResponseChunk((_event, data) => {
                         if (!data || !data.delta) return;
                         if (activeStreamId && data.messageId && data.messageId !== activeStreamId) return;
                         activeStreamText += data.delta;
+                        lastRenderedResponse = activeStreamText;
                         hideLoadingState();
                         const responseElement = document.getElementById('response-content');
                         const splitLayout = document.getElementById('split-layout');
                         const fullContent = document.getElementById('full-content');
-                        const fullMarkdown = document.getElementById('full-markdown');
                         if (responseElement) responseElement.classList.remove('hidden');
                         if (splitLayout) splitLayout.classList.add('hidden');
                         if (fullContent) fullContent.classList.remove('hidden');
-                        if (fullMarkdown) {
-                            fullMarkdown.textContent = activeStreamText;
-                            const scroller = fullContent.querySelector('.full-content-inner');
-                            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+                        setStatusPill('streaming', 'Live Stream');
+                        if (copyAllBtn) copyAllBtn.style.display = 'inline-flex';
+                        if (!streamRenderTimer) {
+                            streamRenderTimer = setTimeout(flushStreamMarkdown, 60);
                         }
                     });
                 }
@@ -605,6 +699,19 @@
                         
                         activeStreamId = null;
                         activeStreamText = '';
+                        if (streamRenderTimer) {
+                            clearTimeout(streamRenderTimer);
+                            streamRenderTimer = null;
+                        }
+                        lastRenderedResponse = response;
+                        const skillVal = actualData?.skill || actualData?.metadata?.skill || currentSkill;
+                        if (skillBadge && skillVal) {
+                            skillBadge.textContent = String(skillVal).toUpperCase();
+                        }
+                        const ms = Number(actualData?.metadata?.processingTime || actualData?.processingTime || 0);
+                        const label = ms > 0 ? `${(ms / 1000).toFixed(1)}s · Synced` : 'Synced';
+                        setStatusPill('ready', label);
+                        if (copyAllBtn) copyAllBtn.style.display = 'inline-flex';
                         hideLoadingState();
                         displayResponse(actualData);
                         setupScrolling();
@@ -790,11 +897,9 @@
         function handleMouseEnter(e) {
             // Focus the element for keyboard scrolling and ensure it's ready for mouse scrolling
             e.target.focus({ preventScroll: true });
-            e.target.style.cursor = 'grab';
         }
 
         function handleMouseLeave(e) {
-            e.target.style.cursor = 'default';
         }
 
         function handleWheelScroll(e) {
@@ -816,10 +921,11 @@
             return blocks;
         }
 
-        function attachCopy(btn, text) {
+        function attachCopy(btn, textOrFn) {
             btn.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 try {
+                    const text = typeof textOrFn === 'function' ? textOrFn() : textOrFn;
                     let ok = false;
                     if (window.electronAPI && typeof window.electronAPI.copyToClipboard === 'function') {
                         ok = await window.electronAPI.copyToClipboard(text);
@@ -1093,6 +1199,13 @@
                 });
             }
         })();
+    </script>
+    <script src="./src/ui/stealth-ui.js"></script>
+    <script>
+      if (window.MedhaStealthUI) {
+        window.MedhaStealthUI.installStealthCursor();
+        window.MedhaStealthUI.enableStealthDrag(['.window-header', '.header', '.app-header']);
+      }
     </script>
 </body>
 </html>

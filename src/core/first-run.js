@@ -105,10 +105,6 @@ class FirstRunManager {
       openrouterConfigured: hasCustomOpenRouter || (managed.configured && managed.provider === 'openrouter'),
       geminiConfigured: hasCustomGemini || (managed.configured && managed.provider === 'gemini'),
       llmConfigured: managed.configured || hasCustomOpenRouter || hasCustomGemini,
-      azureConfigured: !!(env.AZURE_SPEECH_KEY || '').trim() &&
-        !/^your[-_].*[-_]here$/i.test((env.AZURE_SPEECH_KEY || '').trim()) &&
-        !!(env.AZURE_SPEECH_REGION || '').trim() &&
-        !/^your[-_].*[-_]here$/i.test((env.AZURE_SPEECH_REGION || '').trim()),
       whisperConfigured: !!(env.WHISPER_COMMAND || '').trim(),
       needsOnboarding: this.needsOnboarding()
     };
@@ -172,7 +168,7 @@ class FirstRunManager {
       '# Optional: Google Gemini API key (https://aistudio.google.com/apikey)',
       'GEMINI_API_KEY=your_gemini_api_key_here',
       '',
-      '# Speech provider: "whisper" (local) or "azure" (cloud).',
+      '# Speech Recognition (built-in faster-whisper + SoundDevice)',
       'SPEECH_PROVIDER=whisper',
       'WHISPER_COMMAND=whisper',
       '# WHISPER_MODEL_DIR is optional. Leave it unset and the app stores model',

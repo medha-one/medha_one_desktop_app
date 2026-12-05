@@ -129,13 +129,23 @@ def ensure_model(request):
         unload_model()
         if backend == 'faster-whisper':
             try:
-                model = WhisperModel(
-                    requested_name,
-                    device=requested_device,
-                    compute_type=compute_type,
-                    download_root=requested_dir,
-                    cpu_threads=max(1, min(8, os.cpu_count() or 4)),
-                )
+                try:
+                    model = WhisperModel(
+                        requested_name,
+                        device=requested_device,
+                        compute_type=compute_type,
+                        download_root=requested_dir,
+                        local_files_only=True,
+                        cpu_threads=max(1, min(8, os.cpu_count() or 4)),
+                    )
+                except Exception:
+                    model = WhisperModel(
+                        requested_name,
+                        device=requested_device,
+                        compute_type=compute_type,
+                        download_root=requested_dir,
+                        cpu_threads=max(1, min(8, os.cpu_count() or 4)),
+                    )
             except Exception as err:
                 # Fallback to float32/int8 if int8_float16 isn't supported on an older GPU
                 if requested_device == 'cuda' and compute_type == 'int8_float16':

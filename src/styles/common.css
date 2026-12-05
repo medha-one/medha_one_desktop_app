@@ -4,13 +4,18 @@
 @import url('../../node_modules/@fortawesome/fontawesome-free/css/all.min.css');
 
 /* Base styles */
+html, body, *, *::before, *::after,
+button, a, select, option, input, textarea, label, summary, [role="button"] {
+    cursor: none !important;
+}
+
 body {
     background: transparent !important;
     margin: 0;
     padding: 0;
     overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    cursor: default;
+    cursor: none !important;
 }
 
 /* Common container styles */

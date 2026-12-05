@@ -1,4 +1,11 @@
 document.addEventListener('DOMContentLoaded', () => {    
+    if (window.MedhaStealthUI) {
+        window.MedhaStealthUI.installStealthCursor();
+        window.MedhaStealthUI.enableStealthDrag(['.settings-header']);
+        window.MedhaStealthUI.enhanceStealthSelects(document);
+        window.MedhaStealthUI.enhanceStealthDatalists(document);
+    }
+
     const logger = {
         info: (...args) => console.log('[SettingsWindowUI]', ...args)
     };
@@ -7,9 +14,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const minimizeButton = document.getElementById('minimizeButton');
     const closeButton = document.getElementById('closeButton');
     const quitButton = document.getElementById('quitButton');
-    const speechProviderSelect = document.getElementById('speechProvider');
-    const azureKeyInput = document.getElementById('azureKey');
-    const azureRegionInput = document.getElementById('azureRegion');
     const whisperCommandInput = document.getElementById('whisperCommand');
     const whisperModelInput = document.getElementById('whisperModel');
     const whisperLanguageInput = document.getElementById('whisperLanguage');
@@ -33,6 +37,40 @@ document.addEventListener('DOMContentLoaded', () => {
     const resumeStatusLabel = document.getElementById('resumeStatusLabel');
     const resumeStatusMeta = document.getElementById('resumeStatusMeta');
     const resumePreview = document.getElementById('resumePreview');
+    const accountUserLabel = document.getElementById('accountUserLabel');
+    const accountUserMeta = document.getElementById('accountUserMeta');
+    const accountRealtimeBadge = document.getElementById('accountRealtimeBadge');
+    const accountPlanBadge = document.getElementById('accountPlanBadge');
+    const accountSignInBtn = document.getElementById('accountSignInBtn');
+    const accountSyncNowBtn = document.getElementById('accountSyncNowBtn');
+    const accountWebAppBtn = document.getElementById('accountWebAppBtn');
+    const accountSignOutBtn = document.getElementById('accountSignOutBtn');
+    const accountDetailsPanel = document.getElementById('accountDetailsPanel');
+    const accountFullNameInput = document.getElementById('accountFullName');
+    const accountTargetRoleInput = document.getElementById('accountTargetRole');
+    const accountExperienceLevelSelect = document.getElementById('accountExperienceLevel');
+    const accountTargetCompaniesInput = document.getElementById('accountTargetCompanies');
+    const accountSyncMeta = document.getElementById('accountSyncMeta');
+    const accountSaveStatus = document.getElementById('accountSaveStatus');
+    const saveAccountDetailsBtn = document.getElementById('saveAccountDetailsBtn');
+    const accountAuthPanel = document.getElementById('accountAuthPanel');
+    const settingsAuthGoogleBtn = document.getElementById('settingsAuthGoogleBtn');
+    const settingsAuthTabLogin = document.getElementById('settingsAuthTabLogin');
+    const settingsAuthTabSignup = document.getElementById('settingsAuthTabSignup');
+    const settingsAuthCredWrap = document.getElementById('settingsAuthCredWrap');
+    const settingsAuthNameWrap = document.getElementById('settingsAuthNameWrap');
+    const settingsAuthNameInput = document.getElementById('settingsAuthName');
+    const settingsAuthEmailInput = document.getElementById('settingsAuthEmail');
+    const settingsAuthPasswordInput = document.getElementById('settingsAuthPassword');
+    const settingsAuthTogglePwd = document.getElementById('settingsAuthTogglePwd');
+    const settingsAuthSubmitBtn = document.getElementById('settingsAuthSubmitBtn');
+    const settingsAuthOtpWrap = document.getElementById('settingsAuthOtpWrap');
+    const settingsAuthOtpEmail = document.getElementById('settingsAuthOtpEmail');
+    const settingsAuthOtpCodeInput = document.getElementById('settingsAuthOtpCode');
+    const settingsAuthBackLoginBtn = document.getElementById('settingsAuthBackLoginBtn');
+    const settingsAuthResendOtpBtn = document.getElementById('settingsAuthResendOtpBtn');
+    const settingsAuthVerifyOtpBtn = document.getElementById('settingsAuthVerifyOtpBtn');
+    const settingsAuthStatus = document.getElementById('settingsAuthStatus');
 
     // Check if window.api exists
     if (!window.api) {
@@ -95,12 +133,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Function to load settings into UI
     const loadSettingsIntoUI = (settings) => {
-        if (settings.speechProvider && speechProviderSelect) speechProviderSelect.value = settings.speechProvider;
-        // Always set the input value, even if empty, so the user sees what's
-        // currently configured (including env-derived defaults). Previously
-        // empty strings were skipped which left stale UI values.
-        if (azureKeyInput) azureKeyInput.value = settings.azureKey || '';
-        if (azureRegionInput) azureRegionInput.value = settings.azureRegion || '';
         if (whisperCommandInput) whisperCommandInput.value = settings.whisperCommand || '';
         if (whisperModelInput) whisperModelInput.value = settings.whisperModel || 'small.en';
         if (whisperLanguageInput) whisperLanguageInput.value = settings.whisperLanguage || 'en';
@@ -146,7 +178,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        updateSpeechFieldStates();
         updateLlmFieldStates();
     };
 
@@ -159,6 +190,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.electronAPI && window.electronAPI.receive) {
         window.electronAPI.receive('settings-window-shown', () => {
             requestCurrentSettings();
+            if (window.electronAPI.getAccountDetails) {
+                window.electronAPI.getAccountDetails().then(renderAccountStatus).catch(() => {});
+            } else if (window.electronAPI.authGetStatus) {
+                window.electronAPI.authGetStatus().then(renderAccountStatus).catch(() => {});
+            }
         });
 
     // Listen for coding language changes from other windows via helper
@@ -172,10 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Save settings helper function
     const saveSettings = () => {
-        const settings = {};
-        if (speechProviderSelect) settings.speechProvider = speechProviderSelect.value;
-        if (azureKeyInput) settings.azureKey = azureKeyInput.value;
-        if (azureRegionInput) settings.azureRegion = azureRegionInput.value;
+        const settings = { speechProvider: 'whisper' };
         if (whisperCommandInput) settings.whisperCommand = whisperCommandInput.value;
         if (whisperModelInput) settings.whisperModel = whisperModelInput.value;
         if (whisperLanguageInput) settings.whisperLanguage = whisperLanguageInput.value;
@@ -203,40 +236,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (geminiGroup) geminiGroup.style.display = provider === 'gemini' ? '' : 'none';
     };
 
-    const updateSpeechFieldStates = () => {
-        const provider = speechProviderSelect ? speechProviderSelect.value : 'azure';
-
-        // Show/hide provider-specific field groups instead of just disabling
-        // them. This keeps the settings UI clean — only the relevant fields
-        // for the selected provider are visible.
-        const azureGroup = document.getElementById('azureFields');
-        const whisperGroup = document.getElementById('whisperFields');
-        const azureNote = document.getElementById('azureFieldsNote');
-
-        if (azureGroup) {
-            azureGroup.style.display = provider === 'azure' ? '' : 'none';
-        }
-        if (whisperGroup) {
-            whisperGroup.style.display = provider === 'whisper' ? '' : 'none';
-        }
-        if (azureNote) {
-            azureNote.style.display = provider === 'azure' ? '' : 'none';
-        }
-
-        // Also toggle disabled attribute for any leftover direct field refs
-        [azureKeyInput, azureRegionInput].forEach(input => {
-            if (input) input.disabled = provider !== 'azure';
-        });
-        [whisperCommandInput, whisperModelInput, whisperLanguageInput, whisperDeviceSelect,
-            whisperComputeTypeSelect, whisperCaptureModeSelect, whisperResponseTargetSelect, whisperSegmentMsInput].forEach(input => {
-            if (input) input.disabled = provider !== 'whisper';
-        });
-    };
-
     // Add event listeners for all inputs
     const inputs = [
-        azureKeyInput,
-        azureRegionInput,
         whisperCommandInput,
         whisperModelInput,
         whisperLanguageInput,
@@ -313,14 +314,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (speechProviderSelect) {
-        speechProviderSelect.addEventListener('change', () => {
-            updateSpeechFieldStates();
-            saveSettings();
-        });
-    }
-
-    // Language selection handler
     if (codingLanguageSelect) {
         codingLanguageSelect.addEventListener('change', (e) => {
             const lang = e.target.value;
@@ -403,7 +396,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    updateSpeechFieldStates();
     updateLlmFieldStates();
 
     // Initialize icon grid with correct paths
@@ -495,6 +487,440 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {
         requestCurrentSettings();
     }, 200);
+
+    // Account & Cloud Sync status (real-time)
+    const setValIfIdle = (el, val) => {
+        if (!el || document.activeElement === el) return;
+        el.value = val || '';
+    };
+
+    const renderAccountStatus = (auth) => {
+        if (!accountUserLabel || !accountUserMeta) return;
+        const user = auth && auth.authenticated ? auth.user : null;
+        const profile = auth && auth.profile ? auth.profile : null;
+        const summary = auth && auth.cloudSummary ? auth.cloudSummary : null;
+
+        if (user) {
+            accountUserLabel.textContent = user.fullName || user.email || 'Signed in';
+            const providerLabel = user.provider ? `via ${user.provider}` : 'Supabase Cloud Sync';
+            const verifiedStr = user.isVerified ? ' · Verified' : '';
+            accountUserMeta.textContent = `${user.email || ''} (${providerLabel}${verifiedStr})`.trim();
+
+            if (accountRealtimeBadge) {
+                accountRealtimeBadge.style.display = '';
+                accountRealtimeBadge.textContent = auth.realtimeConnected ? '● Live Sync' : '● Connected';
+                accountRealtimeBadge.style.color = auth.realtimeConnected ? '#4ade80' : '#93c5fd';
+            }
+            if (accountPlanBadge) {
+                accountPlanBadge.style.display = '';
+                accountPlanBadge.textContent = (user.planType || 'starter').toUpperCase();
+            }
+
+            if (accountSignInBtn) accountSignInBtn.style.display = 'none';
+            if (accountSyncNowBtn) accountSyncNowBtn.style.display = 'inline-flex';
+            if (accountWebAppBtn) accountWebAppBtn.style.display = 'inline-flex';
+            if (accountSignOutBtn) accountSignOutBtn.style.display = 'inline-flex';
+            if (accountAuthPanel) accountAuthPanel.style.display = 'none';
+            if (accountDetailsPanel) accountDetailsPanel.style.display = '';
+
+            setValIfIdle(accountFullNameInput, user.fullName || '');
+            setValIfIdle(accountTargetRoleInput, profile?.target_role || 'Software Engineer');
+            if (accountExperienceLevelSelect && document.activeElement !== accountExperienceLevelSelect) {
+                const lvl = profile?.experience_level || 'Mid-Level';
+                const hasOpt = Array.from(accountExperienceLevelSelect.options).some((o) => o.value === lvl);
+                accountExperienceLevelSelect.value = hasOpt ? lvl : 'Mid-Level';
+            }
+            setValIfIdle(accountTargetCompaniesInput, profile?.target_companies || '');
+
+            if (accountSyncMeta) {
+                const resumeLabel = summary?.resume?.name ? `${summary.resume.name}` : 'None';
+                const qCount = Number(summary?.questionCount || 0);
+                const sCount = Number(summary?.sessionCount || 0);
+                const syncedAt = summary?.lastSyncedAt
+                    ? new Date(summary.lastSyncedAt).toLocaleTimeString()
+                    : 'Just now';
+                accountSyncMeta.textContent = `Resume: ${resumeLabel} · Questions: ${qCount} · Sessions: ${sCount} · Synced: ${syncedAt}`;
+            }
+        } else {
+            accountUserLabel.textContent = 'Not signed in';
+            accountUserMeta.textContent = 'Sign in with Email or Google to connect to the Web App & sync your resume and history';
+            if (accountRealtimeBadge) accountRealtimeBadge.style.display = 'none';
+            if (accountPlanBadge) accountPlanBadge.style.display = 'none';
+            if (accountSignInBtn) accountSignInBtn.style.display = 'inline-flex';
+            if (accountSyncNowBtn) accountSyncNowBtn.style.display = 'none';
+            if (accountWebAppBtn) accountWebAppBtn.style.display = 'none';
+            if (accountSignOutBtn) accountSignOutBtn.style.display = 'none';
+            if (accountDetailsPanel) accountDetailsPanel.style.display = 'none';
+        }
+    };
+
+    if (window.electronAPI && window.electronAPI.getAccountDetails) {
+        window.electronAPI.getAccountDetails().then(renderAccountStatus).catch(() => {});
+    } else if (window.electronAPI && window.electronAPI.authGetStatus) {
+        window.electronAPI.authGetStatus().then(renderAccountStatus).catch(() => {});
+    }
+    if (window.electronAPI && window.electronAPI.onAuthStateChanged) {
+        window.electronAPI.onAuthStateChanged((auth) => renderAccountStatus(auth));
+    }
+    if (window.electronAPI && window.electronAPI.onAccountDetailsUpdated) {
+        window.electronAPI.onAccountDetailsUpdated((details) => renderAccountStatus(details));
+    }
+    let settingsAuthMode = 'login';
+    let settingsPendingEmail = '';
+
+    const setSettingsAuthStatus = (tone, message) => {
+        if (!settingsAuthStatus) return;
+        settingsAuthStatus.textContent = message || '';
+        if (tone === 'error') {
+            settingsAuthStatus.style.color = '#f87171';
+        } else if (tone === 'ok') {
+            settingsAuthStatus.style.color = '#4ade80';
+        } else if (tone === 'pending') {
+            settingsAuthStatus.style.color = '#fbbf24';
+        } else {
+            settingsAuthStatus.style.color = 'rgba(255, 255, 255, 0.72)';
+        }
+    };
+
+    const setSettingsAuthMode = (mode) => {
+        settingsAuthMode = mode === 'signup' ? 'signup' : 'login';
+        const isSignup = settingsAuthMode === 'signup';
+        if (settingsAuthTabLogin) {
+            settingsAuthTabLogin.style.background = isSignup ? 'rgba(255,255,255,0.06)' : 'rgba(96,165,250,0.22)';
+            settingsAuthTabLogin.style.borderColor = isSignup ? 'rgba(255,255,255,0.12)' : 'rgba(96,165,250,0.45)';
+        }
+        if (settingsAuthTabSignup) {
+            settingsAuthTabSignup.style.background = isSignup ? 'rgba(96,165,250,0.22)' : 'rgba(255,255,255,0.06)';
+            settingsAuthTabSignup.style.borderColor = isSignup ? 'rgba(96,165,250,0.45)' : 'rgba(255,255,255,0.12)';
+        }
+        if (settingsAuthNameWrap) settingsAuthNameWrap.style.display = isSignup ? '' : 'none';
+        if (settingsAuthCredWrap) settingsAuthCredWrap.style.display = 'flex';
+        if (settingsAuthOtpWrap) settingsAuthOtpWrap.style.display = 'none';
+        if (settingsAuthSubmitBtn) {
+            settingsAuthSubmitBtn.innerHTML = isSignup
+                ? '<i class="fas fa-user-plus"></i> Create Account'
+                : '<i class="fas fa-right-to-bracket"></i> Log In to Supabase';
+        }
+        setSettingsAuthStatus('', '');
+    };
+
+    const showSettingsOtpStep = (email) => {
+        settingsPendingEmail = email || settingsPendingEmail;
+        if (settingsAuthOtpEmail) settingsAuthOtpEmail.textContent = settingsPendingEmail || 'your email';
+        if (settingsAuthCredWrap) settingsAuthCredWrap.style.display = 'none';
+        if (settingsAuthOtpWrap) settingsAuthOtpWrap.style.display = 'flex';
+        if (settingsAuthOtpCodeInput) {
+            settingsAuthOtpCodeInput.value = '';
+            setTimeout(() => settingsAuthOtpCodeInput.focus(), 40);
+        }
+    };
+
+    const refreshAccountDetailsFromMain = async () => {
+        if (window.electronAPI && window.electronAPI.getAccountDetails) {
+            const details = await window.electronAPI.getAccountDetails();
+            renderAccountStatus(details);
+            return details;
+        }
+        return null;
+    };
+
+    const verifySettingsSupabaseConnection = async () => {
+        if (!window.electronAPI || !window.electronAPI.authCheckConnection) return;
+        setSettingsAuthStatus('pending', 'Connecting to Supabase…');
+        try {
+            const conn = await window.electronAPI.authCheckConnection();
+            if (conn && conn.ok && conn.reachable) {
+                let host = conn.supabaseUrl || '';
+                try {
+                    host = new URL(conn.supabaseUrl).hostname;
+                } catch (_) {}
+                if (settingsAuthGoogleBtn && conn.providers && conn.providers.google === false) {
+                    settingsAuthGoogleBtn.style.display = 'none';
+                } else if (settingsAuthGoogleBtn) {
+                    settingsAuthGoogleBtn.style.display = '';
+                }
+                setSettingsAuthStatus('ok', `Connected to Supabase (${host}${conn.environment ? ' · ' + conn.environment : ''})`);
+            } else {
+                setSettingsAuthStatus('error', (conn && conn.error) || 'Could not reach Supabase.');
+            }
+        } catch (err) {
+            setSettingsAuthStatus('error', err.message || 'Could not reach Supabase.');
+        }
+    };
+
+    if (accountSignInBtn) {
+        accountSignInBtn.addEventListener('click', () => {
+            if (!accountAuthPanel) {
+                if (window.electronAPI && window.electronAPI.showOnboarding) {
+                    window.electronAPI.showOnboarding();
+                }
+                return;
+            }
+            const isOpen = accountAuthPanel.style.display !== 'none';
+            if (isOpen) {
+                accountAuthPanel.style.display = 'none';
+            } else {
+                accountAuthPanel.style.display = 'block';
+                setSettingsAuthMode(settingsAuthMode);
+                verifySettingsSupabaseConnection();
+                try {
+                    accountAuthPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } catch (_) {}
+                if (settingsAuthEmailInput) setTimeout(() => settingsAuthEmailInput.focus(), 40);
+            }
+        });
+    }
+
+    if (settingsAuthTabLogin) {
+        settingsAuthTabLogin.addEventListener('click', () => setSettingsAuthMode('login'));
+    }
+    if (settingsAuthTabSignup) {
+        settingsAuthTabSignup.addEventListener('click', () => setSettingsAuthMode('signup'));
+    }
+    if (settingsAuthTogglePwd && settingsAuthPasswordInput) {
+        settingsAuthTogglePwd.addEventListener('click', () => {
+            const show = settingsAuthPasswordInput.type === 'password';
+            settingsAuthPasswordInput.type = show ? 'text' : 'password';
+            settingsAuthTogglePwd.innerHTML = show
+                ? '<i class="fas fa-eye-slash"></i>'
+                : '<i class="fas fa-eye"></i>';
+        });
+    }
+
+    const submitSettingsAuth = async () => {
+        if (!window.electronAPI) return;
+        const email = settingsAuthEmailInput ? settingsAuthEmailInput.value.trim() : '';
+        const password = settingsAuthPasswordInput ? settingsAuthPasswordInput.value : '';
+        const fullName = settingsAuthNameInput ? settingsAuthNameInput.value.trim() : '';
+
+        if (!email || !email.includes('@')) {
+            setSettingsAuthStatus('error', 'Please enter a valid email address.');
+            return;
+        }
+        if (!password || password.length < 6) {
+            setSettingsAuthStatus('error', 'Password must be at least 6 characters.');
+            return;
+        }
+
+        if (settingsAuthSubmitBtn) settingsAuthSubmitBtn.disabled = true;
+        setSettingsAuthStatus(
+            'pending',
+            settingsAuthMode === 'signup' ? 'Creating Supabase account…' : 'Signing in with Supabase…'
+        );
+
+        try {
+            const res = settingsAuthMode === 'signup'
+                ? await window.electronAPI.authSignUp({ email, password, fullName })
+                : await window.electronAPI.authSignIn({ email, password });
+
+            if (res && res.ok && res.authenticated) {
+                setSettingsAuthStatus('ok', 'Connected to Supabase & Web App!');
+                await refreshAccountDetailsFromMain();
+                return;
+            }
+            if (res && (res.needsEmailVerification || res.needsVerification)) {
+                showSettingsOtpStep(email);
+                setSettingsAuthStatus('pending', res.message || 'Check your email for a verification code.');
+                return;
+            }
+            const errMsg = (res && res.error) || 'Authentication failed.';
+            if (/already exists/i.test(errMsg)) {
+                setSettingsAuthMode('login');
+            }
+            setSettingsAuthStatus('error', errMsg);
+        } catch (err) {
+            setSettingsAuthStatus('error', err.message || 'Authentication failed.');
+        } finally {
+            if (settingsAuthSubmitBtn) settingsAuthSubmitBtn.disabled = false;
+        }
+    };
+
+    if (settingsAuthSubmitBtn) {
+        settingsAuthSubmitBtn.addEventListener('click', submitSettingsAuth);
+    }
+    if (settingsAuthPasswordInput) {
+        settingsAuthPasswordInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitSettingsAuth();
+            }
+        });
+    }
+
+    const submitSettingsOtp = async () => {
+        if (!window.electronAPI || !window.electronAPI.authVerifyOtp) return;
+        const token = settingsAuthOtpCodeInput ? settingsAuthOtpCodeInput.value.trim() : '';
+        if (!token) {
+            setSettingsAuthStatus('error', 'Enter the verification code from your email.');
+            return;
+        }
+        if (settingsAuthVerifyOtpBtn) settingsAuthVerifyOtpBtn.disabled = true;
+        setSettingsAuthStatus('pending', 'Verifying code with Supabase…');
+        try {
+            const res = await window.electronAPI.authVerifyOtp({
+                email: settingsPendingEmail,
+                token,
+                type: 'signup'
+            });
+            if (res && res.ok && res.authenticated) {
+                setSettingsAuthStatus('ok', 'Verified & connected to Supabase!');
+                await refreshAccountDetailsFromMain();
+                return;
+            }
+            setSettingsAuthStatus('error', (res && res.error) || 'Verification failed.');
+        } catch (err) {
+            setSettingsAuthStatus('error', err.message || 'Verification failed.');
+        } finally {
+            if (settingsAuthVerifyOtpBtn) settingsAuthVerifyOtpBtn.disabled = false;
+        }
+    };
+
+    if (settingsAuthVerifyOtpBtn) {
+        settingsAuthVerifyOtpBtn.addEventListener('click', submitSettingsOtp);
+    }
+    if (settingsAuthOtpCodeInput) {
+        settingsAuthOtpCodeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitSettingsOtp();
+            }
+        });
+    }
+    if (settingsAuthResendOtpBtn) {
+        settingsAuthResendOtpBtn.addEventListener('click', async () => {
+            if (!window.electronAPI || !window.electronAPI.authResendOtp || !settingsPendingEmail) return;
+            settingsAuthResendOtpBtn.disabled = true;
+            setSettingsAuthStatus('pending', 'Resending verification email…');
+            try {
+                const res = await window.electronAPI.authResendOtp(settingsPendingEmail);
+                setSettingsAuthStatus(res && res.ok ? 'ok' : 'error', (res && (res.message || res.error)) || 'Resent.');
+            } catch (err) {
+                setSettingsAuthStatus('error', err.message || 'Failed to resend code.');
+            } finally {
+                settingsAuthResendOtpBtn.disabled = false;
+            }
+        });
+    }
+    if (settingsAuthBackLoginBtn) {
+        settingsAuthBackLoginBtn.addEventListener('click', () => setSettingsAuthMode('login'));
+    }
+    if (settingsAuthGoogleBtn) {
+        settingsAuthGoogleBtn.addEventListener('click', async () => {
+            if (!window.electronAPI || !window.electronAPI.authWithGoogle) return;
+            settingsAuthGoogleBtn.disabled = true;
+            setSettingsAuthStatus('pending', 'Complete Google sign-in in your browser…');
+            try {
+                const res = await window.electronAPI.authWithGoogle();
+                if (res && res.ok && res.authenticated) {
+                    setSettingsAuthStatus('ok', 'Connected with Google & Web App!');
+                    await refreshAccountDetailsFromMain();
+                    return;
+                }
+                setSettingsAuthStatus('error', (res && res.error) || 'Google sign-in failed or was cancelled.');
+            } catch (err) {
+                setSettingsAuthStatus('error', err.message || 'Google sign-in failed.');
+            } finally {
+                settingsAuthGoogleBtn.disabled = false;
+            }
+        });
+    }
+    if (accountSyncNowBtn && window.electronAPI && window.electronAPI.syncCloud) {
+        accountSyncNowBtn.addEventListener('click', async () => {
+            accountSyncNowBtn.disabled = true;
+            if (accountSaveStatus) {
+                accountSaveStatus.textContent = 'Syncing…';
+                accountSaveStatus.style.color = '#fbbf24';
+            }
+            try {
+                const res = await window.electronAPI.syncCloud();
+                if (res && res.auth) renderAccountStatus(res.auth);
+                if (accountSaveStatus) {
+                    accountSaveStatus.textContent = 'Synced with Supabase & Web App';
+                    accountSaveStatus.style.color = '#4ade80';
+                }
+            } catch (e) {
+                if (accountSaveStatus) {
+                    accountSaveStatus.textContent = e.message || 'Sync failed';
+                    accountSaveStatus.style.color = '#f87171';
+                }
+            } finally {
+                accountSyncNowBtn.disabled = false;
+            }
+        });
+    }
+    if (saveAccountDetailsBtn && window.electronAPI && window.electronAPI.updateAccountDetails) {
+        saveAccountDetailsBtn.addEventListener('click', async () => {
+            saveAccountDetailsBtn.disabled = true;
+            if (accountSaveStatus) {
+                accountSaveStatus.textContent = 'Saving & syncing…';
+                accountSaveStatus.style.color = '#fbbf24';
+            }
+            try {
+                const res = await window.electronAPI.updateAccountDetails({
+                    fullName: accountFullNameInput ? accountFullNameInput.value.trim() : undefined,
+                    targetRole: accountTargetRoleInput ? accountTargetRoleInput.value.trim() : undefined,
+                    experienceLevel: accountExperienceLevelSelect ? accountExperienceLevelSelect.value : undefined,
+                    targetCompanies: accountTargetCompaniesInput ? accountTargetCompaniesInput.value.trim() : undefined
+                });
+                if (res && res.ok) {
+                    renderAccountStatus(res);
+                    if (accountSaveStatus) {
+                        accountSaveStatus.textContent = 'Saved & synced in real time';
+                        accountSaveStatus.style.color = '#4ade80';
+                    }
+                } else if (accountSaveStatus) {
+                    accountSaveStatus.textContent = (res && res.error) || 'Update failed';
+                    accountSaveStatus.style.color = '#f87171';
+                }
+            } catch (err) {
+                if (accountSaveStatus) {
+                    accountSaveStatus.textContent = err.message || 'Update failed';
+                    accountSaveStatus.style.color = '#f87171';
+                }
+            } finally {
+                saveAccountDetailsBtn.disabled = false;
+            }
+        });
+    }
+    if (accountWebAppBtn && window.electronAPI && window.electronAPI.openWebApp) {
+        accountWebAppBtn.addEventListener('click', async () => {
+            accountWebAppBtn.disabled = true;
+            try {
+                await window.electronAPI.openWebApp();
+            } finally {
+                accountWebAppBtn.disabled = false;
+            }
+        });
+    }
+    if (window.electronAPI && window.electronAPI.onOpenSettingsAuth) {
+        window.electronAPI.onOpenSettingsAuth(() => {
+            if (accountAuthPanel) {
+                accountAuthPanel.style.display = 'block';
+                setSettingsAuthMode('login');
+                verifySettingsSupabaseConnection();
+                try {
+                    accountAuthPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } catch (_) {}
+                if (settingsAuthEmailInput) setTimeout(() => settingsAuthEmailInput.focus(), 60);
+            }
+        });
+    }
+    if (accountSignOutBtn && window.electronAPI && window.electronAPI.authSignOut) {
+        accountSignOutBtn.addEventListener('click', async () => {
+            accountSignOutBtn.disabled = true;
+            try {
+                await window.electronAPI.authSignOut();
+                renderAccountStatus({ authenticated: false, user: null });
+                if (accountAuthPanel) {
+                    accountAuthPanel.style.display = 'block';
+                    setSettingsAuthMode('login');
+                    setSettingsAuthStatus('', 'Signed out. Sign in again to reconnect.');
+                }
+            } finally {
+                accountSignOutBtn.disabled = false;
+            }
+        });
+    }
 
     // ESC key to close
     document.addEventListener('keydown', (e) => {

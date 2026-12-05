@@ -121,6 +121,7 @@ const captureService = require("./src/services/capture.service");
 const speechService = require("./src/services/speech.service");
 const llmService = require("./src/services/llm.service");
 const resumeService = require("./src/services/resume.service");
+const supabaseService = require("./src/services/supabase.service");
 
 // Managers
 const windowManager = require("./src/managers/window.manager");
@@ -273,17 +274,41 @@ class ApplicationController {
       // Small delay to ensure desktop/space detection is accurate
       await new Promise((resolve) => setTimeout(resolve, 200));
 
+      // Restore any saved Supabase authentication session before deciding
+      // whether onboarding/login needs to be displayed first.
+      if (!this._supabaseListenerAttached) {
+        this._supabaseListenerAttached = true;
+        supabaseService.on("auth-changed", (authStatus) => {
+          windowManager.broadcastToAllWindows("auth-state-changed", authStatus);
+        });
+        supabaseService.on("account-updated", (details) => {
+          windowManager.broadcastToAllWindows("account-details-updated", details);
+        });
+      }
+      try {
+        await supabaseService.restoreSession();
+      } catch (e) {
+        logger.warn("Supabase session restore failed", { error: e.message });
+      }
+
       // First-run onboarding: ensure .env exists and read status once
       // so we can decide whether to defer showing the main overlay.
       let status;
       try {
         this.firstRunManager.ensureEnv();
         status = this.firstRunManager.getStatus();
+        if (supabaseService.isConfigured() && !supabaseService.isAuthenticated()) {
+          status.needsAuth = true;
+          status.needsOnboarding = true;
+        } else {
+          status.needsAuth = false;
+        }
+        status.auth = supabaseService.getAuthStatus();
         this.isFirstRun = status.needsOnboarding;
         logger.info("First-run status", status);
       } catch (e) {
         logger.warn("First-run check failed", { error: e.message });
-        status = { needsOnboarding: false };
+        status = { needsOnboarding: false, needsAuth: false };
         this.isFirstRun = false;
       }
       const isFirstRun = status.needsOnboarding;
@@ -298,7 +323,11 @@ class ApplicationController {
       this.starting = false;
       this.isReady = true;
 
-      // Launch the onboarding wizard if this is the first run.
+      if (supabaseService.isAuthenticated()) {
+        this.syncCloudStateOnLogin().catch(() => {});
+      }
+
+      // Launch the onboarding / auth wizard on first launch or when signed out.
       if (this.isFirstRun) {
         // Defer slightly so all windows finish loading before we pop
         // the wizard on top of them.
@@ -316,7 +345,7 @@ class ApplicationController {
           }
         }, 800);
       } else {
-        // Already configured — mark completed so we never nag again.
+        // Already configured & authenticated — mark completed so we never nag again.
         this.firstRunManager.markCompleted();
       }
 
@@ -613,18 +642,12 @@ class ApplicationController {
     });
 
     ipcMain.handle("move-window", (event, { deltaX, deltaY }) => {
-      const mainWindow = windowManager.getWindow("main");
-      if (mainWindow) {
-        const [currentX, currentY] = mainWindow.getPosition();
+      const targetWindow = BrowserWindow.fromWebContents(event.sender) || windowManager.getWindow("main");
+      if (targetWindow && !targetWindow.isDestroyed()) {
+        const [currentX, currentY] = targetWindow.getPosition();
         const newX = currentX + deltaX;
         const newY = currentY + deltaY;
-        mainWindow.setPosition(newX, newY);
-        logger.debug("Main window moved", {
-          deltaX,
-          deltaY,
-          from: { x: currentX, y: currentY },
-          to: { x: newX, y: newY },
-        });
+        targetWindow.setPosition(Math.round(newX), Math.round(newY));
       }
       return { success: true };
     });
@@ -754,6 +777,7 @@ class ApplicationController {
           }
         }
         windowManager.broadcastToAllWindows("resume-updated", { ...status, analyzing: false });
+        this.syncResumeToCloudSafe(status);
         return { canceled: false, success: true, status };
       } catch (error) {
         logger.error("Resume upload failed", { error: error.message });
@@ -772,6 +796,7 @@ class ApplicationController {
           }
         }
         windowManager.broadcastToAllWindows("resume-updated", { ...status, analyzing: false });
+        this.syncResumeToCloudSafe(status);
         return { success: true, status };
       } catch (error) {
         logger.error("Resume path ingestion failed", { error: error.message });
@@ -786,6 +811,7 @@ class ApplicationController {
     ipcMain.handle("clear-resume", () => {
       const status = resumeService.clearResume();
       windowManager.broadcastToAllWindows("resume-updated", status);
+      supabaseService.clearResumeInCloud().catch(() => {});
       return { success: true, status };
     });
 
@@ -810,16 +836,27 @@ class ApplicationController {
     });
 
     // Settings handlers
-    ipcMain.handle("show-settings", () => {
+    ipcMain.handle("show-settings", (_event, options = {}) => {
       windowManager.showSettings();
 
-      // Send current settings to the settings window
+      // Send current settings + live auth/account status to the settings window
       const settingsWindow = windowManager.getWindow("settings");
       if (settingsWindow) {
         const currentSettings = this.getSettings();
+        const authStatus = supabaseService.getAuthStatus();
         setTimeout(() => {
-          settingsWindow.webContents.send("load-settings", currentSettings);
+          if (!settingsWindow.isDestroyed()) {
+            settingsWindow.webContents.send("load-settings", currentSettings);
+            settingsWindow.webContents.send("auth-state-changed", authStatus);
+            settingsWindow.webContents.send("account-details-updated", authStatus);
+            if (options && options.openAuth) {
+              settingsWindow.webContents.send("open-settings-auth");
+            }
+          }
         }, 100);
+        if (supabaseService.isAuthenticated()) {
+          supabaseService.fetchAccountDetails().catch(() => {});
+        }
       }
 
       return { success: true };
@@ -833,15 +870,30 @@ class ApplicationController {
     // to show the welcome banner / prompt for API-key entry.
     ipcMain.handle("get-first-run-status", () => {
       try {
-        return this.firstRunManager.getStatus();
+        const status = this.firstRunManager.getStatus();
+        status.auth = supabaseService.getAuthStatus();
+        if (supabaseService.isConfigured() && !supabaseService.isAuthenticated()) {
+          status.needsAuth = true;
+          status.needsOnboarding = true;
+        } else {
+          status.needsAuth = false;
+        }
+        return status;
       } catch (e) {
         logger.warn("Failed to get first-run status", { error: e.message });
-        return { needsOnboarding: false, error: e.message };
+        return { needsOnboarding: false, needsAuth: false, error: e.message };
       }
     });
 
     ipcMain.handle("complete-first-run", async () => {
       try {
+        if (supabaseService.isConfigured() && !supabaseService.isAuthenticated()) {
+          return {
+            success: false,
+            needsAuth: true,
+            error: "Please sign in or create an account to continue.",
+          };
+        }
         this.firstRunManager.markCompleted();
         this.isFirstRun = false;
         // Reinitialize speech service with the latest persisted settings
@@ -851,7 +903,7 @@ class ApplicationController {
           ? speechService.isAvailable()
           : false;
         // Show the main overlay window now that onboarding is done
-        // and API keys are configured.
+        // and user/AI backend is ready.
         await windowManager.showMainWindow();
         // Broadcast speech availability so the mic button appears
         const { BrowserWindow } = require("electron");
@@ -862,6 +914,174 @@ class ApplicationController {
         });
         return { success: true };
       } catch (e) {
+        return { success: false, error: e.message };
+      }
+    });
+
+    // Supabase Auth & Cloud Sync handlers
+    ipcMain.handle("auth-get-status", () => {
+      return supabaseService.getAuthStatus();
+    });
+
+    ipcMain.handle("auth-check-connection", async () => {
+      try {
+        return await supabaseService.checkConnection();
+      } catch (error) {
+        return { ok: false, reachable: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-sign-in", async (_event, payload) => {
+      try {
+        const email = payload && payload.email;
+        const password = payload && payload.password;
+        const result = await supabaseService.signInWithEmail(email, password);
+        if (result && result.authenticated) {
+          this.syncCloudStateOnLogin().catch(() => {});
+        }
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-sign-up", async (_event, payload) => {
+      try {
+        const result = await supabaseService.signUpWithEmail(payload || {});
+        if (result && result.authenticated) {
+          this.syncCloudStateOnLogin().catch(() => {});
+        }
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-verify-otp", async (_event, payload) => {
+      try {
+        const email = payload && payload.email;
+        const token = payload && payload.token;
+        const result = await supabaseService.verifyEmailOtp(email, token);
+        if (result && result.authenticated) {
+          this.syncCloudStateOnLogin().catch(() => {});
+        }
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-resend-otp", async (_event, payload) => {
+      try {
+        const email = typeof payload === "string" ? payload : (payload && payload.email);
+        const result = await supabaseService.resendVerification(email);
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-google", async (event) => {
+      try {
+        const result = await supabaseService.signInWithGoogle();
+        try {
+          const { BrowserWindow } = require("electron");
+          const senderWin = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null;
+          if (senderWin && !senderWin.isDestroyed()) {
+            senderWin.show();
+            senderWin.focus();
+          } else {
+            await windowManager.showOnboarding();
+          }
+        } catch (_) { /* ignore */ }
+        if (result && result.authenticated) {
+          this.syncCloudStateOnLogin().catch(() => {});
+        }
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("auth-sign-out", async () => {
+      try {
+        const result = await supabaseService.signOut();
+        return { ok: true, ...result };
+      } catch (error) {
+        return { ok: false, success: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("open-web-app", async (_event, options = {}) => {
+      try {
+        const { shell } = require("electron");
+        const url = await supabaseService.getWebAppConnectUrl(options || {});
+        await shell.openExternal(url);
+        return { ok: true, url };
+      } catch (error) {
+        logger.warn("Failed to open connected web application", { error: error.message });
+        return { ok: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("get-account-details", async () => {
+      try {
+        if (supabaseService.isAuthenticated()) {
+          const details = await supabaseService.fetchAccountDetails({ skipEmit: true });
+          return { ok: true, ...details };
+        }
+        return { ok: true, ...supabaseService.getAuthStatus() };
+      } catch (error) {
+        return { ok: false, error: error.message, ...supabaseService.getAuthStatus() };
+      }
+    });
+
+    ipcMain.handle("update-account-details", async (_event, updates = {}) => {
+      try {
+        const details = await supabaseService.updateAccountDetails(updates || {});
+        if (Array.isArray(details?.profile?.preferred_languages) && details.profile.preferred_languages[0]) {
+          const topLang = details.profile.preferred_languages[0];
+          if (["cpp", "c", "python", "java", "javascript"].includes(topLang) && topLang !== this.codingLanguage) {
+            this.codingLanguage = topLang;
+            windowManager.broadcastToAllWindows("coding-language-changed", { language: topLang });
+          }
+        }
+        return { ok: true, ...details };
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("sync-cloud", async () => {
+      try {
+        await this.syncCloudStateOnLogin();
+        const details = supabaseService.isAuthenticated()
+          ? await supabaseService.fetchAccountDetails()
+          : supabaseService.getAuthStatus();
+        return { ok: true, auth: details };
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    });
+
+    ipcMain.handle("show-onboarding", async () => {
+      try {
+        try { windowManager.hideSettings(); } catch (_) { /* ignore */ }
+        try { windowManager.hideMainWindow(); } catch (_) { /* ignore */ }
+        await windowManager.showOnboarding();
+        const onboardingWin = windowManager.getWindow("onboarding");
+        if (onboardingWin && !onboardingWin.isDestroyed()) {
+          onboardingWin.webContents.send("first-run", {
+            ...this.firstRunManager.getStatus(),
+            needsAuth: supabaseService.isConfigured() && !supabaseService.isAuthenticated(),
+            needsOnboarding: true,
+            openAuthScreen: true,
+            auth: supabaseService.getAuthStatus(),
+          });
+        }
+        return { success: true };
+      } catch (e) {
+        logger.warn("Failed to open onboarding window", { error: e.message });
         return { success: false, error: e.message };
       }
     });
@@ -1247,6 +1467,12 @@ class ApplicationController {
         usedFallback: llmResult.metadata.usedFallback,
         isImageAnalysis: true
       });
+
+      this.syncQuestionToCloudSafe(
+        "[Screenshot OCR / Visual Problem]",
+        llmResult.response,
+        needsProgrammingLanguage ? this.codingLanguage : null
+      );
     } catch (error) {
       logger.error("Screenshot OCR process failed", {
         error: error.message,
@@ -1322,6 +1548,12 @@ class ApplicationController {
         processingTime: llmResult.metadata.processingTime,
         usedFallback: llmResult.metadata.usedFallback,
       });
+
+      this.syncQuestionToCloudSafe(
+        text,
+        llmResult.response,
+        needsProgrammingLanguage ? this.codingLanguage : null
+      );
     } catch (error) {
       logger.error("LLM processing failed", {
         error: error.message,
@@ -1499,6 +1731,12 @@ class ApplicationController {
         processingTime: llmResult.metadata.processingTime
       });
 
+      this.syncQuestionToCloudSafe(
+        cleanText,
+        llmResult.response,
+        needsProgrammingLanguage ? this.codingLanguage : null
+      );
+
     } catch (error) {
       logger.error("Transcription LLM processing failed", {
         error: error.message,
@@ -1554,6 +1792,74 @@ class ApplicationController {
         });
       }
     }
+  }
+
+  async syncCloudStateOnLogin() {
+    try {
+      if (!supabaseService.isAuthenticated()) return;
+      await supabaseService.getWebAppConnectUrl().catch(() => {});
+      await supabaseService.syncPreferences({
+        codingLanguage: this.codingLanguage,
+        preferredModel: process.env.OPENROUTER_MODEL || "auto",
+      }).catch(() => {});
+      const localStatus = resumeService.getStatus ? resumeService.getStatus() : {};
+      if (!localStatus.loaded) {
+        const cloudResume = await supabaseService.fetchCloudResume();
+        if (cloudResume && cloudResume.text) {
+          let hydrated = resumeService.ingestCloudResume({
+            fileName: cloudResume.fileName,
+            fileType: cloudResume.fileType,
+            text: cloudResume.text,
+            targetRole: cloudResume.targetRole,
+          });
+          if (llmService.isInitialized && resumeService.resume?.text) {
+            const aiSummary = await llmService.analyzeResume(resumeService.resume.text).catch(() => null);
+            if (aiSummary) {
+              hydrated = resumeService.setAnalysis(aiSummary);
+            }
+          }
+          windowManager.broadcastToAllWindows("resume-updated", { ...hydrated, analyzing: false });
+        }
+      } else if (resumeService.resume?.text) {
+        this.syncResumeToCloudSafe(localStatus);
+      }
+      await supabaseService.fetchAccountDetails().catch(() => {});
+    } catch (error) {
+      logger.warn("Cloud login sync failed", { error: error.message });
+    }
+  }
+
+  syncResumeToCloudSafe(status) {
+    if (!supabaseService.isAuthenticated() || !resumeService.resume?.text) return;
+    supabaseService.syncResumeToCloud({
+      fileName: status?.fileName || resumeService.resume.fileName,
+      fileType: status?.fileType || resumeService.resume.fileType,
+      charCount: status?.charCount || resumeService.resume.charCount,
+      text: resumeService.resume.text,
+      analysis: resumeService.resume.analysis || status?.analysis || null,
+    }).catch((err) => {
+      logger.debug("Resume cloud sync skipped", { error: err.message });
+    });
+  }
+
+  syncQuestionToCloudSafe(questionText, responseText, language) {
+    if (!supabaseService.isAuthenticated()) return;
+    supabaseService.logQuestionAnalysis({
+      questionText,
+      activeSkill: this.activeSkill,
+      language: language || null,
+      responseText,
+    }).catch((err) => {
+      logger.debug("Question analysis cloud sync skipped", { error: err.message });
+    });
+    supabaseService.syncInterviewSession({
+      title: `Desktop ${String(this.activeSkill || "dsa").toUpperCase()} Session`,
+      track: this.activeSkill,
+      questionText,
+      responseText,
+    }).catch((err) => {
+      logger.debug("Interview session cloud sync skipped", { error: err.message });
+    });
   }
 
   broadcastOCRSuccess(ocrResult) {
@@ -1688,6 +1994,8 @@ class ApplicationController {
       this.tray = null;
     }
     speechService.shutdown();
+    supabaseService.disconnectRealtime();
+    supabaseService.stopLocalWebAppServer();
     windowManager.destroyAllWindows();
 
     const sessionStats = sessionManager.getMemoryUsage();
@@ -1801,9 +2109,7 @@ class ApplicationController {
       openrouterModel: process.env.OPENROUTER_MODEL || "auto",
       geminiKey: "",
 
-      speechProvider: speechService.provider || "whisper",
-      azureKey: process.env.AZURE_SPEECH_KEY || "",
-      azureRegion: process.env.AZURE_SPEECH_REGION || "",
+      speechProvider: "whisper",
       whisperCommand: process.env.WHISPER_COMMAND || "",
       whisperModel: process.env.WHISPER_MODEL || "small.en",
       whisperLanguage: process.env.WHISPER_LANGUAGE || "en",
@@ -1817,10 +2123,6 @@ class ApplicationController {
       openrouterConfigured: hasCustomOpenRouter || (managed.configured && managed.provider === "openrouter"),
       geminiConfigured: hasCustomGemini || (managed.configured && managed.provider === "gemini"),
       llmConfigured: managed.configured || hasCustomOpenRouter || hasCustomGemini,
-      azureConfigured: !!process.env.AZURE_SPEECH_KEY &&
-        !runtimeSecrets.isPlaceholder(process.env.AZURE_SPEECH_KEY) &&
-        !!process.env.AZURE_SPEECH_REGION &&
-        !runtimeSecrets.isPlaceholder(process.env.AZURE_SPEECH_REGION),
       speechAvailable: this.speechAvailable
     };
   }
@@ -1867,15 +2169,7 @@ class ApplicationController {
         envUpdates.GEMINI_API_KEY = String(settings.geminiKey).trim();
       }
 
-      if (settings.speechProvider === "azure" || settings.speechProvider === "whisper") {
-        envUpdates.SPEECH_PROVIDER = settings.speechProvider;
-      }
-      if (settings.azureKey !== undefined) {
-        envUpdates.AZURE_SPEECH_KEY = settings.azureKey;
-      }
-      if (settings.azureRegion !== undefined) {
-        envUpdates.AZURE_SPEECH_REGION = settings.azureRegion;
-      }
+      envUpdates.SPEECH_PROVIDER = "whisper";
       if (settings.whisperCommand !== undefined) {
         envUpdates.WHISPER_COMMAND = settings.whisperCommand;
       }
@@ -1965,6 +2259,12 @@ class ApplicationController {
         ...settings,
         persistedEnvKeys: persistedKeys
       });
+      if (supabaseService.isAuthenticated() && (settings.codingLanguage || settings.openrouterModel !== undefined)) {
+        supabaseService.syncPreferences({
+          codingLanguage: this.codingLanguage,
+          preferredModel: process.env.OPENROUTER_MODEL || "auto",
+        }).catch(() => {});
+      }
       return { success: true, persistedEnvKeys: persistedKeys };
     } catch (error) {
       logger.error("Failed to save settings", { error: error.message });

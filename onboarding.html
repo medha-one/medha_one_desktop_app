@@ -733,6 +733,110 @@
             background: var(--border);
             border-radius: 3px;
         }
+
+        /* ── Auth Screen ── */
+        .auth-google-btn {
+            width: 100%;
+            justify-content: center;
+            padding: 12px 16px;
+            font-weight: 600;
+            font-size: 13px;
+            border-radius: 10px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-hover);
+        }
+        .auth-google-btn:hover:not(:disabled) {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--bg);
+        }
+        .auth-divider {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 14px 0;
+            font-size: 11px;
+            color: var(--text-faint);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+        .auth-divider::before,
+        .auth-divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border);
+        }
+        .auth-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            padding: 4px;
+            border-radius: 10px;
+            margin-bottom: 14px;
+        }
+        .auth-tab {
+            background: transparent;
+            border: 0;
+            color: var(--text-dim);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 8px 10px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .auth-tab.active {
+            background: var(--accent);
+            color: var(--bg);
+        }
+        .auth-actions-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-top: 8px;
+        }
+        .auth-signed-card {
+            background: var(--bg-card);
+            border: 1px solid rgba(74, 222, 128, 0.35);
+            border-radius: 12px;
+            padding: 14px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .auth-user-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+        .auth-avatar {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-hover);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--text);
+            flex-shrink: 0;
+            overflow: hidden;
+        }
+        .auth-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
     </style>
 </head>
 <body>
@@ -761,6 +865,7 @@
             <div class="step-dot"></div>
             <div class="step-dot"></div>
             <div class="step-dot"></div>
+            <div class="step-dot"></div>
         </div>
 
         <!-- ── Content ── -->
@@ -783,6 +888,105 @@
                     <button class="btn primary hero-cta" id="heroCtaBtn" type="button">
                         Get Started <i class="fas fa-arrow-right"></i>
                     </button>
+                </div>
+            </section>
+
+            <!-- SCREEN 1.5: Supabase Account Sign In / Sign Up -->
+            <section class="screen" data-screen="auth">
+                <h1 id="authScreenTitle">Welcome to Medha-one</h1>
+                <p class="subtitle" id="authScreenSubtitle">
+                    Log in, sign up, or continue with Google to sync your profile, resume, and interview history.
+                </p>
+
+                <div id="authSignedInCard" class="auth-signed-card" style="display:none;">
+                    <div class="auth-user-meta">
+                        <div class="auth-avatar" id="authAvatar">M</div>
+                        <div style="min-width:0;">
+                            <div id="authUserName" style="font-size:13.5px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Signed in</div>
+                            <div id="authUserEmail" style="font-size:11.5px; color:var(--text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                            <div style="font-size:10.5px; color:#4ade80; margin-top:2px;">Connected to Supabase &amp; Web App</div>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        <button type="button" class="btn ghost" id="authOpenWebBtn" style="padding:7px 10px; font-size:11.5px;" title="Open connected web application">
+                            <i class="fas fa-arrow-up-right-from-square"></i> Web App
+                        </button>
+                        <button type="button" class="btn ghost" id="authSignOutBtn" style="padding:7px 10px; font-size:11.5px;">
+                            <i class="fas fa-right-from-bracket"></i> Sign Out
+                        </button>
+                    </div>
+                </div>
+
+                <div id="authFormWrap">
+                    <button type="button" class="btn auth-google-btn" id="authGoogleBtn">
+                        <i class="fab fa-google"></i>
+                        Continue with Google
+                    </button>
+
+                    <div class="auth-divider">or continue with email</div>
+
+                    <div class="auth-tabs" role="tablist">
+                        <button type="button" class="auth-tab active" data-auth-mode="login" id="authTabLogin">Log In</button>
+                        <button type="button" class="auth-tab" data-auth-mode="signup" id="authTabSignup">Sign Up</button>
+                    </div>
+
+                    <div class="field" id="authNameField" style="display:none; margin-bottom:12px;">
+                        <label for="authFullName">Full Name</label>
+                        <div class="input-wrap">
+                            <i class="fas fa-user icon"></i>
+                            <input type="text" id="authFullName" class="input" placeholder="Your full name" autocomplete="name">
+                        </div>
+                    </div>
+
+                    <div class="field" style="margin-bottom:12px;">
+                        <label for="authEmail">Email Address</label>
+                        <div class="input-wrap">
+                            <i class="fas fa-envelope icon"></i>
+                            <input type="email" id="authEmail" class="input" placeholder="you@example.com" autocomplete="email" spellcheck="false">
+                        </div>
+                    </div>
+
+                    <div class="field" style="margin-bottom:12px;">
+                        <label for="authPassword">Password</label>
+                        <div class="input-wrap">
+                            <i class="fas fa-lock icon"></i>
+                            <input type="password" id="authPassword" class="input" placeholder="••••••••" autocomplete="current-password">
+                            <button class="toggle-vis" id="toggleAuthPwVis" type="button" title="Show / hide password">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="authOtpWrap" style="display:none; margin-bottom:12px;">
+                        <div class="field" style="margin-bottom:8px;">
+                            <label for="authOtpInput">Email Verification Code</label>
+                            <div class="input-wrap">
+                                <i class="fas fa-shield-halved icon"></i>
+                                <input type="text" id="authOtpInput" class="input" placeholder="Enter verification code from email" autocomplete="one-time-code">
+                            </div>
+                        </div>
+                        <div class="auth-actions-row">
+                            <button type="button" class="btn primary" id="authVerifyOtpBtn" style="flex:1; justify-content:center;">
+                                <i class="fas fa-check"></i> Verify Email
+                            </button>
+                            <button type="button" class="btn" id="authResendOtpBtn">
+                                Resend
+                            </button>
+                            <button type="button" class="btn ghost" id="authBackToLoginBtn">
+                                Log In
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn primary" id="authSubmitBtn" style="width:100%; justify-content:center; margin-top:4px;">
+                        <i class="fas fa-right-to-bracket"></i>
+                        <span id="authSubmitLabel">Log In</span>
+                    </button>
+                </div>
+
+                <div id="authStatus" class="status-pill idle" style="display:none;">
+                    <i class="fas fa-circle-info"></i>
+                    <span class="text"></span>
                 </div>
             </section>
 
@@ -905,135 +1109,6 @@
 
             </section>
 
-            <!-- SCREEN 3: Speech -->
-            <section class="screen" data-screen="speech">
-                <h1>Speech Recognition</h1>
-                <p class="subtitle">
-                    How would you like to capture audio? You can change this later in Settings.
-                </p>
-
-                <div class="choice-list" id="speechChoices">
-                    <div class="choice-card" data-value="whisper">
-                        <div class="choice-icon"><i class="fas fa-microphone"></i></div>
-                        <div class="choice-text">
-                            <div class="choice-title">Local faster-whisper + SoundDevice (Recommended)</div>
-                            <div class="choice-desc">
-                                Real-time PortAudio (SoundDevice + NumPy) stream capture with local CTranslate2 <code>small.en</code> (244M) transcription.
-                            </div>
-                        </div>
-                        <div class="choice-radio"></div>
-                    </div>
-                    <div class="choice-card" data-value="azure">
-                        <div class="choice-icon"><i class="fas fa-cloud"></i></div>
-                        <div class="choice-text">
-                            <div class="choice-title">Azure Speech</div>
-                            <div class="choice-desc">
-                                Microsoft Azure cloud STT. Needs an Azure Speech key + region.
-                                High accuracy, requires internet.
-                            </div>
-                        </div>
-                        <div class="choice-radio"></div>
-                    </div>
-                    <div class="choice-card" data-value="skip">
-                        <div class="choice-icon"><i class="fas fa-forward"></i></div>
-                        <div class="choice-text">
-                            <div class="choice-title">Skip for now</div>
-                            <div class="choice-desc">
-                                Set this up later in Settings. You can still type messages into the chat window.
-                            </div>
-                        </div>
-                        <div class="choice-radio"></div>
-                    </div>
-                </div>
-
-                <!-- Inline Azure key entry (revealed only if Azure selected) -->
-                <div id="azurePanel" style="display:none; margin-top: 14px;">
-                    <div class="field">
-                        <label for="azureKey">Azure Speech Key</label>
-                        <div class="input-wrap">
-                            <i class="fas fa-key icon"></i>
-                            <input type="password" id="azureKey" class="input" placeholder="Azure key" autocomplete="off">
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="azureRegion">Azure Region</label>
-                        <div class="input-wrap">
-                            <i class="fas fa-globe icon"></i>
-                            <input type="text" id="azureRegion" class="input" placeholder="eastus" autocomplete="off">
-                        </div>
-                        <div class="hint">e.g. <code>eastus</code>, <code>westus2</code>, <code>westeurope</code></div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- SCREEN 4: Whisper install (only shown when whisper chosen) -->
-            <section class="screen" data-screen="whisper">
-                <h1>Local Whisper Setup</h1>
-                <p class="subtitle" id="whisperSubtitle">
-                    Detecting your Whisper installation…
-                </p>
-
-                <div class="detect-row" id="detectRow">
-                    <div>
-                        <div style="font-size:11px; color: var(--text-faint); margin-bottom:2px;">Detected command</div>
-                        <code id="detectCmd">scanning…</code>
-                    </div>
-                    <div id="detectStatus" class="status-pill idle">
-                        <i class="fas fa-circle-notch fa-spin"></i>
-                        <span class="text">Probing</span>
-                    </div>
-                </div>
-
-                <div class="install-card" id="installCard">
-                    <div class="install-title">
-                        <i class="fas fa-circle-info"></i>
-                        <span id="installCardTitle">What we'll do</span>
-                    </div>
-                    <ul class="install-list" id="installList"></ul>
-                </div>
-
-                <div class="install-log" id="installLog"></div>
-            </section>
-
-            <!-- SCREEN 5: Whisper Model Download -->
-            <section class="screen" data-screen="model-download">
-                <h1>Speech Model Download</h1>
-                <p class="subtitle" id="modelDownloadSubtitle">
-                    Download the quantized <code>small.en</code> faster-whisper model (244M params, ~244 MB) for high-accuracy interview transcription.
-                </p>
-
-                <div class="install-card" id="modelDownloadCard">
-                    <div class="install-title">
-                        <i class="fas fa-circle-info"></i>
-                        <span id="modelDownloadTitle">Choose when to download the model</span>
-                    </div>
-                    <div class="choice-list" id="modelDownloadChoices">
-                        <div class="choice-card" data-value="now">
-                            <div class="choice-icon"><i class="fas fa-download"></i></div>
-                            <div class="choice-text">
-                                <div class="choice-title">Download Now</div>
-                                <div class="choice-desc">
-                                    Download the <code>small.en</code> CTranslate2 model (244M params) now so it's ready immediately. Recommended.
-                                </div>
-                            </div>
-                            <div class="choice-radio"></div>
-                        </div>
-                        <div class="choice-card" data-value="later">
-                            <div class="choice-icon"><i class="fas fa-clock"></i></div>
-                            <div class="choice-text">
-                                <div class="choice-title">Download on First Use</div>
-                                <div class="choice-desc">
-                                    Download the model automatically when you first use voice input. First transcription will take longer.
-                                </div>
-                            </div>
-                            <div class="choice-radio"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="install-log" id="modelDownloadLog"></div>
-            </section>
-
             <!-- SCREEN 6: Finish (star prompt + summary) -->
             <section class="screen" data-screen="finish">
                 <div class="finish-card">
@@ -1054,9 +1129,12 @@
                             Your local workspace and API settings are saved. You can adjust
                             shortcuts, language, or speech options anytime in Settings.
                         </p>
-                        <div class="actions" style="display:none;">
-                            <button class="btn primary" id="starBtn" type="button"></button>
-                            <button class="btn ghost" id="skipStarBtn" type="button"></button>
+                        <div class="actions" id="finishWebActions" style="margin-top: 12px; justify-content: center;">
+                            <button class="btn" id="finishOpenWebBtn" type="button">
+                                <i class="fas fa-arrow-up-right-from-square"></i> Open Connected Web App
+                            </button>
+                            <button class="btn primary" id="starBtn" type="button" style="display:none;"></button>
+                            <button class="btn ghost" id="skipStarBtn" type="button" style="display:none;"></button>
                         </div>
                     </div>
                 </div>
@@ -1088,6 +1166,7 @@
         </div>
     </div>
 
+    <script src="./src/ui/stealth-ui.js"></script>
     <script src="./onboarding.js"></script>
 </body>
 </html>

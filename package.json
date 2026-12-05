@@ -9,7 +9,7 @@
     "dev": "node -e \"const{spawn}=require('child_process');const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;const p=spawn(require('electron'),['.','--no-sandbox','--disable-gpu'],{stdio:'inherit',env});p.on('exit',c=>process.exit(c||0));\"",
     "test-speech": "node scripts/test-speech.js",
     "build:secrets": "node scripts/generate-runtime-secrets.js",
-    "prebuild:win": "node scripts/generate-runtime-secrets.js",
+    "prebuild:win": "node scripts/generate-runtime-secrets.js && node scripts/prepare-whisper-runtime.js",
     "build": "electron-builder",
     "build:mac": "electron-builder --mac",
     "build:win": "electron-builder --win",
@@ -32,7 +32,6 @@
     "dotenv": "^16.3.1",
     "markdown": "^0.5.0",
     "marked": "^15.0.12",
-    "microsoft-cognitiveservices-speech-sdk": "^1.40.0",
     "node-record-lpcm16": "^1.0.1",
     "prismjs": "^1.30.0",
     "winston": "^3.17.0",
@@ -57,10 +56,21 @@
       "!.env*",
       "!.venv-whisper/**/*",
       "!.whisper-models/**/*",
+      "!build/whisper-runtime/**/*",
       "!bin/**/*",
       "!scripts/__pycache__/**/*",
       "!**/*.pyc",
       "!eng.traineddata"
+    ],
+    "extraResources": [
+      {
+        "from": "build/whisper-runtime",
+        "to": "whisper-runtime"
+      },
+      {
+        "from": ".whisper-models/models--Systran--faster-whisper-small.en",
+        "to": ".whisper-models/models--Systran--faster-whisper-small.en"
+      }
     ],
     "asarUnpack": [
       "assests/icons/**/*",
@@ -103,15 +113,13 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "ia32"
+            "x64"
           ]
         },
         {
           "target": "portable",
           "arch": [
-            "x64",
-            "ia32"
+            "x64"
           ]
         }
       ],
